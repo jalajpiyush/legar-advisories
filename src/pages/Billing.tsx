@@ -497,7 +497,7 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
               
               {plan.isContactSales ? (
                 <button 
-                  onClick={() => window.location.href = "mailto:sales@lexmind.ai"}
+                  onClick={() => window.location.href = "mailto:sales@legaladvisories.in"}
                   className="mt-6 w-full py-[10px] rounded-[10px] text-[14px] font-medium transition-colors bg-black dark:bg-white text-white dark:text-black hover:bg-[#1a1a1a] dark:hover:bg-gray-200"
                 >
                   Contact Sales

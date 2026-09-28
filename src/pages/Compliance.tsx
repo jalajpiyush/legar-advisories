@@ -47,7 +47,7 @@ export function Compliance() {
     // For now we'll mock one company if none exist
     if (companies.length === 0) {
       const mockCompany: Company = {
-        id: 'c1', name: 'LexMind Technologies Pvt Ltd', cin: 'U72900MH2023PTC123456', gst: '27AADCB2230M1Z2', pan: 'AADCB2230M'
+        id: 'c1', name: 'Legal Advisories Technologies Pvt Ltd', cin: 'U72900MH2023PTC123456', gst: '27AADCB2230M1Z2', pan: 'AADCB2230M'
       };
       setCompanies([mockCompany]);
       setActiveCompany(mockCompany);

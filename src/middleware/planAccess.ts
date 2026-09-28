@@ -213,6 +213,11 @@ export function requirePlan(
     try {
       const userId = req.user?.uid;
       if (!userId) {
+        if (requiredPlan === 'free' && !options?.featureName) {
+          (req as any).userPlan = 'free';
+          (req as any).subscriptionStatus = 'active';
+          return next();
+        }
         return res.status(401).json({ success: false, error: "Unauthorized: Authentication required" });
       }
 

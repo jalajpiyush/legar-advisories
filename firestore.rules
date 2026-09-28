@@ -96,5 +96,17 @@ service cloud.firestore {
       allow create: if true;
       allow read, update, delete: if false;
     }
+
+    match /training_data/{docId} {
+      allow read, write: if true;
+    }
+
+    match /training_feedback/{docId} {
+      allow read, write: if true;
+    }
+
+    match /knowledge_graphs/{userId} {
+      allow read, write: if true;
+    }
   }
 }

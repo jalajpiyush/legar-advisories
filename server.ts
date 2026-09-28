@@ -137,10 +137,16 @@ const checkAndIncrementUsage = async (userId: string | undefined, type: 'chat' |
     try {
       const userRef = adminDb.collection("users").doc(userId);
       await userRef.collection("usage").doc(period).set({ [type]: userData.history[period][type] }, { merge: true });
-    } catch (e) { console.error(e); }
+    } catch (e: any) {
+      if (e?.code !== 7 && !e?.message?.includes('PERMISSION_DENIED')) {
+        console.error("Usage sync error:", e);
+      }
+    }
     return { allowed: true };
   } catch (err: any) {
-    console.error("Usage Tracking Error:", err);
+    if (err?.code !== 7 && !err?.message?.includes('PERMISSION_DENIED')) {
+      console.error("Usage Tracking Error:", err);
+    }
     return { allowed: true };
   }
 };
@@ -485,31 +491,99 @@ app.post("/api/feedback", async (req, res) => {
 });
 
 
+async function saveTrainingData(userId: string, prompt: string, response: string) {
+  try {
+    const entry = {
+      userId,
+      prompt,
+      response,
+      timestamp: Date.now()
+    };
+
+    // 1. Write to local JSONL for fast retrieval and continuous fine-tuning dataset
+    try {
+      const filePath = path.join(process.cwd(), 'training_data.jsonl');
+      fs.appendFileSync(filePath, JSON.stringify(entry) + '\n');
+    } catch (fsErr) {
+      // ignore
+    }
+
+    // 2. Also try adminDb if available; gracefully handle missing GCP IAM permissions without throwing or logging errors
+    if (adminDb) {
+      try {
+        adminDb.collection('training_data').add(entry).catch((err: any) => {
+          if (err?.code !== 7 && !err?.message?.includes('PERMISSION_DENIED')) {
+            console.warn("Could not sync training data to Firestore:", err?.message || err);
+          }
+        });
+      } catch (dbErr) {
+        // Suppress
+      }
+    }
+  } catch (err) {
+    // Non-fatal
+  }
+}
+
 async function getUserMemory(userId: string) {
     if (!userId) return "";
     try {
-        const snapshot = await adminDb.collection('training_data')
-            .where('userId', '==', userId)
-            .orderBy('timestamp', 'desc')
-            .limit(10)
-            .get();
-        if (snapshot.empty) return "";
-        let memoryText = "\n\n--- CONTINUOUS LEARNING MEMORY (FINE-TUNING DATASET) ---\n";
-        memoryText += "The following are past interactions logged in the training dataset for this user's custom LLM. Use this historical context to maintain memory and continuity across sessions:\n\n";
-        
-        const docs = snapshot.docs.reverse();
-        docs.forEach(doc => {
-            const data = doc.data();
-            memoryText += `User: ${data.prompt}\nModel: ${data.response.substring(0, 500)}\n\n`; // truncate long responses
-        });
-        memoryText += "--- END CONTINUOUS LEARNING MEMORY ---\n\n";
-        return memoryText;
+        // Check local training_data.jsonl first
+        const filePath = path.join(process.cwd(), 'training_data.jsonl');
+        if (fs.existsSync(filePath)) {
+            const lines = fs.readFileSync(filePath, 'utf-8').trim().split('\n').filter(Boolean);
+            const userEntries: any[] = [];
+            for (let i = lines.length - 1; i >= 0 && userEntries.length < 10; i--) {
+                try {
+                    const parsed = JSON.parse(lines[i]);
+                    if (parsed.userId === userId) {
+                        userEntries.push(parsed);
+                    }
+                } catch (e) {}
+            }
+            if (userEntries.length > 0) {
+                let memoryText = "\n\n--- CONTINUOUS LEARNING MEMORY (FINE-TUNING DATASET) ---\n";
+                memoryText += "The following are past interactions logged in the training dataset for this user's custom LLM. Use this historical context to maintain memory and continuity across sessions:\n\n";
+                userEntries.reverse().forEach(entry => {
+                    memoryText += `User: ${entry.prompt}\nModel: ${(entry.response || '').substring(0, 500)}\n\n`;
+                });
+                memoryText += "--- END CONTINUOUS LEARNING MEMORY ---\n\n";
+                return memoryText;
+            }
+        }
+
+        // Fallback to Firestore if available
+        if (adminDb) {
+            try {
+                const snapshot = await adminDb.collection('training_data')
+                    .where('userId', '==', userId)
+                    .orderBy('timestamp', 'desc')
+                    .limit(10)
+                    .get();
+                if (!snapshot.empty) {
+                    let memoryText = "\n\n--- CONTINUOUS LEARNING MEMORY (FINE-TUNING DATASET) ---\n";
+                    memoryText += "The following are past interactions logged in the training dataset for this user's custom LLM. Use this historical context to maintain memory and continuity across sessions:\n\n";
+                    
+                    const docs = snapshot.docs.reverse();
+                    docs.forEach(doc => {
+                        const data = doc.data();
+                        memoryText += `User: ${data.prompt}\nModel: ${(data.response || '').substring(0, 500)}\n\n`;
+                    });
+                    memoryText += "--- END CONTINUOUS LEARNING MEMORY ---\n\n";
+                    return memoryText;
+                }
+            } catch (dbErr) {
+                // Ignore Firestore IAM permission errors
+            }
+        }
+        return "";
     } catch (e) {
-        console.error("Failed to fetch user memory", e);
         return "";
     }
 }
 
+
+const localKnowledgeCache = new Map<string, { concepts: string[], precedents: string[], templates: string[], updatedAt: number }>();
 
 async function updateKnowledgeGraph(userId: string, prompt: string, responseText: string, geminiKey: string | null | undefined) {
     if (!geminiKey) return;
@@ -524,20 +598,40 @@ async function updateKnowledgeGraph(userId: string, prompt: string, responseText
         });
         const data = JSON.parse(aiResponse.text || "{}");
         
-        const docRef = adminDb.collection('knowledge_graphs').doc(userId);
-        const doc = await docRef.get();
-        let existing = doc.exists ? doc.data() : { concepts: [], precedents: [], templates: [] };
+        let existing = localKnowledgeCache.get(userId) || { concepts: [], precedents: [], templates: [] };
+        
+        if (adminDb) {
+            try {
+                const docRef = adminDb.collection('knowledge_graphs').doc(userId);
+                const doc = await docRef.get();
+                if (doc.exists) {
+                    existing = doc.data() as any;
+                }
+            } catch (e) {}
+        }
         
         const merge = (arr1: any, arr2: any) => Array.from(new Set([...(arr1||[]), ...(arr2||[])])).slice(0, 15);
         
-        await docRef.set({
+        const updated = {
             concepts: merge(existing?.concepts, data.concepts),
             precedents: merge(existing?.precedents, data.precedents),
             templates: merge(existing?.templates, data.templates),
             updatedAt: Date.now()
-        });
-    } catch (e) {
-        console.error("Failed to update knowledge graph", e);
+        };
+        
+        localKnowledgeCache.set(userId, updated);
+        
+        if (adminDb) {
+            try {
+                await adminDb.collection('knowledge_graphs').doc(userId).set(updated);
+            } catch (dbErr) {
+                // Local cache is preserved
+            }
+        }
+    } catch (e: any) {
+        if (e?.code !== 7 && !e?.message?.includes('PERMISSION_DENIED')) {
+            console.warn("Could not update knowledge graph:", e?.message || e);
+        }
     }
 }
 
@@ -554,7 +648,7 @@ app.get("/api/suggestions", optionalAuth, async (req: AuthRequest, res) => {
 
 app.post("/api/chat", optionalAuth, requirePlan('free', { usageType: 'chat' }), async (req: AuthRequest, res) => {
     try {
-      let { messages, files } = req.body;
+      let { messages, files, model, role } = req.body;
       
       // Extract text from attached files
       if (files && files.length > 0) {
@@ -574,12 +668,57 @@ app.post("/api/chat", optionalAuth, requirePlan('free', { usageType: 'chat' }), 
         }
       }
       
-      const openaiKeyTemp = process.env.OPENAI_API_KEY;
-      const geminiKey = openaiKeyTemp ? null : process.env.GEMINI_API_KEY;
+      const geminiKey = process.env.GEMINI_API_KEY;
       const openaiKey = process.env.OPENAI_API_KEY;
       
       if (!geminiKey && !openaiKey) {
         return res.status(500).json({ error: "Both GEMINI_API_KEY and OPENAI_API_KEY are missing. Please add at least one to your environment variables." });
+      }
+
+      // Chatbot role definitions with specialized system instructions
+      const ROLE_CONFIGS: Record<string, { name: string; recommendedModel: string; rolePrompt: string }> = {
+        counsel: {
+          name: "Senior Legal Counsel",
+          recommendedModel: "gemini-3.1-pro-preview",
+          rolePrompt: "You are acting in the specific role of Senior Legal Counsel and Appellate Court Strategist. Your duty is delivering in-depth legal analysis, constitutional reasoning, complex statutory interpretations (including BNS, BNSS, BSA vs. IPC/CrPC), and high-stakes litigation risk assessments."
+        },
+        general: {
+          name: "General Legal Advisor",
+          recommendedModel: "gemini-3.5-flash",
+          rolePrompt: "You are acting in the specific role of General Legal Advisor. Your duty is providing clear, practical legal counsel for general tasks, civil disputes, contracts, employment, property, and regulatory compliance with pragmatic remedies."
+        },
+        drafter: {
+          name: "Contract Drafting Specialist",
+          recommendedModel: "gemini-3.1-pro-preview",
+          rolePrompt: "You are acting in the specific role of Senior Legal Drafting Specialist. Your duty is crafting airtight legal contracts, notices, agreements, and affidavits with rigorous precision, standard protective clauses, indemnity provisions, and governing law."
+        },
+        fast: {
+          name: "Fast Legal Assistant",
+          recommendedModel: "gemini-3.1-flash-lite",
+          rolePrompt: "You are acting in the specific role of Fast Legal Assistant. Your duty is providing instant statutory lookups, exact section citations (BNS, BNSS, NI Act, Companies Act), definitions, limitation periods, and rapid answers with maximum speed and conciseness."
+        }
+      };
+
+      const activeRole = (role && ROLE_CONFIGS[role]) ? role : "general";
+      const currentRoleConfig = ROLE_CONFIGS[activeRole];
+
+      // Model determination rules:
+      // Use gemini-3.1-pro-preview for particularly complex tasks, gemini-3.5-flash for general tasks, and gemini-3.1-flash-lite for tasks that should happen fast.
+      let targetModel = model;
+      if (!targetModel || targetModel === "auto") {
+        const lastUserMsg = (messages && messages.length > 0) ? (messages[messages.length - 1]?.content || "") : "";
+        const isComplex = lastUserMsg.length > 250 ||
+          /complex|appellate|constitutional|arbitration|cross-border|precedent|jurisprudence|statutory interpretation|draft\s+(contract|agreement|notice|petition|deed)|exhaustive|detailed analysis/i.test(lastUserMsg) ||
+          activeRole === "counsel" || activeRole === "drafter";
+        const isFast = /quick|fast|instant|lookup|define|what is|section\s+\d+|meaning of|briefly/i.test(lastUserMsg) || activeRole === "fast";
+
+        if (isComplex) {
+          targetModel = "gemini-3.1-pro-preview";
+        } else if (isFast) {
+          targetModel = "gemini-3.1-flash-lite";
+        } else {
+          targetModel = "gemini-3.5-flash";
+        }
       }
 
       const systemInstruction = `You are Legal Advisories, an advanced legal AI assistant designed to help lawyers, legal professionals, and the public.
@@ -640,12 +779,12 @@ CRITICAL PERSONA INSTRUCTION: You are an assertive, confident legal advisor. Do 
         try {
           const ai = new GoogleGenAI({ apiKey: geminiKey });
           
-          const formattedMessages = messages.map((m: any) => ({
-            role: m.role === 'model' || m.role === 'assistant' ? 'model' : 'user',
-            parts: [{ text: m.content }]
+          const formattedMessages = (messages || []).map((m: any) => ({
+            role: (m.role === 'model' || m.role === 'assistant') ? 'model' : 'user',
+            parts: [{ text: String(m.content || "") }]
           }));
           
-          let activeSystemInstruction = systemInstruction;
+          let activeSystemInstruction = `${currentRoleConfig.rolePrompt}\n\n${systemInstruction}`;
           if (req.user?.uid) {
              const userMemory = await getUserMemory(req.user.uid);
              activeSystemInstruction += userMemory;
@@ -668,25 +807,47 @@ CRITICAL PERSONA INSTRUCTION: You are an assertive, confident legal advisor. Do 
             }
           }
 
-          const response = await ai.models.generateContent({
-            model: "gemini-3.1-flash-lite",
-            contents: formattedMessages,
-            config: {
-              systemInstruction: activeSystemInstruction,
-              tools
+          // Cascade: Target model -> gemini-3.5-flash -> gemini-3.1-flash-lite
+          const candidateModels = Array.from(new Set([targetModel, "gemini-3.5-flash", "gemini-3.1-flash-lite"]));
+          let assistantResponse = "";
+          let modelUsed = targetModel;
+          let lastModelError: any = null;
+
+          for (const candidate of candidateModels) {
+            try {
+              const response = await ai.models.generateContent({
+                model: candidate,
+                contents: formattedMessages,
+                config: {
+                  systemInstruction: activeSystemInstruction,
+                  tools
+                }
+              });
+              assistantResponse = response.text || "";
+              modelUsed = candidate;
+              break;
+            } catch (err: any) {
+              lastModelError = err;
+              console.warn(`Gemini model ${candidate} failed:`, err?.message || err);
             }
-          });
-          const assistantResponse = response.text || "";
-          const userPrompt = messages.length > 0 ? messages[messages.length - 1].content : "";
-          if (userPrompt && assistantResponse && req.user?.uid) {
-             adminDb.collection('training_data').add({
-                userId: req.user.uid,
-                prompt: userPrompt,
-                response: assistantResponse,
-                timestamp: Date.now()
-             }).catch(err => console.error("Error saving training data:", err));
           }
-          return res.json({ message: { content: assistantResponse } });
+
+          if (assistantResponse) {
+            const userPrompt = messages.length > 0 ? messages[messages.length - 1].content : "";
+            if (userPrompt && req.user?.uid) {
+               saveTrainingData(req.user.uid, userPrompt, assistantResponse);
+            }
+            return res.json({ 
+              message: { 
+                content: assistantResponse,
+                model: modelUsed,
+                role: activeRole,
+                roleName: currentRoleConfig.name
+              } 
+            });
+          }
+
+          if (!openaiKey && lastModelError) throw lastModelError;
         } catch (e: any) {
           const isGeminiRateLimit = e?.message && (e.message.includes("429") || e.message.includes("Quota") || e.message.includes("exhausted") || e.message.includes("Too Many Requests") || e.message.includes("404"));
           if (!isGeminiRateLimit) {
@@ -715,12 +876,7 @@ CRITICAL PERSONA INSTRUCTION: You are an assertive, confident legal advisor. Do 
         const assistantResponse = response.choices[0].message.content || "";
         const userPrompt = messages.length > 0 ? messages[messages.length - 1].content : "";
         if (userPrompt && assistantResponse && req.user?.uid) {
-             adminDb.collection('training_data').add({
-                userId: req.user.uid,
-                prompt: userPrompt,
-                response: assistantResponse,
-                timestamp: Date.now()
-             }).catch(err => console.error("Error saving training data:", err));
+             saveTrainingData(req.user.uid, userPrompt, assistantResponse);
         }
         return res.json({ message: { content: assistantResponse } });
       }
@@ -1725,6 +1881,25 @@ Marketing Opt-in: ${marketing_opt_in ? 'Yes' : 'No'}
     } catch (error: any) {
       console.error('Demo Request API Error:', error);
       res.status(500).json({ error: "Failed to process demo request" });
+    }
+  });
+
+  // Explicit endpoints for robots.txt and sitemap.xml
+  app.get("/robots.txt", (req, res) => {
+    const filePath = path.join(process.cwd(), "public", "robots.txt");
+    if (fs.existsSync(filePath)) {
+      res.type("text/plain").sendFile(filePath);
+    } else {
+      res.status(404).send("Not found");
+    }
+  });
+
+  app.get("/sitemap.xml", (req, res) => {
+    const filePath = path.join(process.cwd(), "public", "sitemap.xml");
+    if (fs.existsSync(filePath)) {
+      res.type("application/xml").sendFile(filePath);
+    } else {
+      res.status(404).send("Not found");
     }
   });
 

@@ -13,13 +13,18 @@ import {
   Clock, 
   ShieldCheck, 
   HelpCircle,
-  Briefcase
+  Briefcase,
+  Plus
 } from 'lucide-react';
 import { PageId } from './Sidebar';
 
 export interface CommandPaletteProps {
   onNavigate: (pageId: PageId) => void;
 }
+
+const quickActions = [
+  { id: 'new-chat', label: 'Start New Chat', icon: Plus, category: 'Actions' },
+];
 
 const pages: { id: PageId; label: string; icon: React.ElementType; category: string }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, category: 'Pages' },
@@ -75,7 +80,7 @@ export function CommandPalette({ onNavigate }: CommandPaletteProps) {
     }
   }, [isOpen]);
 
-  const allItems = [...pages, ...aiActions, ...mockFiles];
+  const allItems = [...quickActions, ...pages, ...aiActions, ...mockFiles];
   const filteredItems = query 
     ? allItems.filter(item => item.label.toLowerCase().includes(query.toLowerCase()))
     : allItems;
@@ -87,6 +92,12 @@ export function CommandPalette({ onNavigate }: CommandPaletteProps) {
   const handleSelect = (item: any) => {
     setIsOpen(false);
     
+    if (item.id === 'new-chat') {
+      onNavigate('dashboard');
+      window.dispatchEvent(new CustomEvent('start-new-chat'));
+      return;
+    }
+
     if (item.category === 'Pages') {
       onNavigate(item.id as PageId);
     } else if (item.category === 'AI Actions') {
@@ -161,7 +172,7 @@ export function CommandPalette({ onNavigate }: CommandPaletteProps) {
                 ) : (
                   <div className="flex flex-col gap-1">
                     {/* Render Categories */}
-                    {['Pages', 'AI Actions', 'Files'].map(category => {
+                    {['Actions', 'Pages', 'AI Actions', 'Files'].map(category => {
                       const categoryItems = filteredItems.filter(i => i.category === category);
                       if (categoryItems.length === 0) return null;
                       

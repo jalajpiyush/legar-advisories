@@ -1,7 +1,8 @@
 User-agent: *
 Allow: /
+
 Disallow: /api/
 Disallow: /admin/
-Disallow: /billing
+Disallow: /billing/
 
-Sitemap: https://lexmind.ai/sitemap.xml
+Sitemap: https://legaladvisories.in/sitemap.xml

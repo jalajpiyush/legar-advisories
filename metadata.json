@@ -1,6 +1,6 @@
 {
   "name": "Legal Advisories",
-  "description": "Advanced Legal Operating System",
+  "description": "AI-powered legal platform for legal professionals: contract analysis, case law research, automated drafting, and compliance intelligence.",
   "requestFramePermissions": [
     "microphone"
   ],

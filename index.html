@@ -3,31 +3,112 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Legal Advisories - Advanced Legal Operating System</title>
+    <title>Legal Advisories – Advanced Legal Operating System</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="description" content="Legal Advisories provides expert legal document analysis, contract generation, clause detection, and legal chat. The smart assistant for law firms and professionals." />
-    <meta name="keywords" content="Legal Advisories, Contract Analysis, Legal Assistant, Law Firm Tech, Legal Tech, NDA Generator" />
-    <meta property="og:title" content="Legal Advisories - Advanced Legal Operating System" />
-    <meta property="og:description" content="Analyze contracts, extract clauses, and get instant legal insights." />
+    <link rel="canonical" href="https://legaladvisories.in/" />
+    <meta name="description" content="AI-powered legal platform for legal professionals: contract analysis, case law research, automated drafting, and compliance intelligence." />
+    <meta name="keywords" content="Legal Advisories, Indian law AI, legal research, contract review, legal tech, legal assistant, case law research, compliance management, legal document generator" />
+    <meta name="author" content="Legal Advisories" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="theme-color" content="#0a0b0e" />
+
+    <!-- OpenGraph Social Cards -->
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Legal Advisories" />
+    <meta property="og:title" content="Legal Advisories – Advanced Legal Operating System" />
+    <meta property="og:description" content="AI-powered legal platform for legal professionals: contract analysis, case law research, automated drafting, and compliance intelligence." />
+    <meta property="og:url" content="https://legaladvisories.in/" />
+    <meta property="og:image" content="https://legaladvisories.in/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Legal Advisories Platform Preview" />
+    <meta property="og:locale" content="en_IN" />
+
+    <!-- Twitter / X Cards -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Legal Advisories - Advanced Legal Operating System" />
-    <meta name="twitter:description" content="Analyze contracts, extract clauses, and get instant legal insights." />
+    <meta name="twitter:title" content="Legal Advisories – Advanced Legal Operating System" />
+    <meta name="twitter:description" content="AI-powered legal platform for legal professionals: contract analysis, case law research, automated drafting, and compliance intelligence." />
+    <meta name="twitter:image" content="https://legaladvisories.in/og-image.png" />
+    <meta name="twitter:image:alt" content="Legal Advisories Platform Preview" />
+
+    <!-- Schema.org Structured Data -->
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
-      "@type": "WebSite",
-      "name": "Legal Advisories",
-      "url": "https://legaladvisories.ai",
-      "description": "Advanced assistant for legal professionals.",
-      "potentialAction": {
-        "@type": "SearchAction",
-        "target": "https://lexmind.ai/search?q={search_term_string}",
-        "query-input": "required name=search_term_string"
-      }
+      "@graph": [
+        {
+          "@type": "WebSite",
+          "@id": "https://legaladvisories.in/#website",
+          "url": "https://legaladvisories.in/",
+          "name": "Legal Advisories",
+          "description": "AI-powered legal platform for legal professionals: contract analysis, case law research, automated drafting, and compliance intelligence.",
+          "inLanguage": "en-IN",
+          "potentialAction": {
+            "@type": "SearchAction",
+            "target": "https://legaladvisories.in/search?q={search_term_string}",
+            "query-input": "required name=search_term_string"
+          }
+        },
+        {
+          "@type": "WebApplication",
+          "@id": "https://legaladvisories.in/#webapp",
+          "name": "Legal Advisories",
+          "applicationCategory": "BusinessApplication",
+          "operatingSystem": "All",
+          "url": "https://legaladvisories.in/",
+          "description": "AI-powered legal platform for legal professionals: contract analysis, case law research, automated drafting, and compliance intelligence.",
+          "offers": {
+            "@type": "Offer",
+            "price": "0",
+            "priceCurrency": "INR"
+          },
+          "featureList": [
+            "Contract Analysis & Risk Detection",
+            "Indian Case Law Research & Precedent Search",
+            "Automated Legal Document Drafting",
+            "Company Compliance Monitoring"
+          ]
+        },
+        {
+          "@type": "Organization",
+          "@id": "https://legaladvisories.in/#organization",
+          "name": "Legal Advisories",
+          "url": "https://legaladvisories.in/",
+          "logo": "https://legaladvisories.in/favicon.svg",
+          "contactPoint": {
+            "@type": "ContactPoint",
+            "email": "sales@legaladvisories.in",
+            "contactType": "customer support"
+          }
+        }
+      ]
     }
     </script>
-    <script src="https://checkout.razorpay.com/v1/checkout.js"></script></head>
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <script>
+      (function() {
+        try {
+          var stored = localStorage.getItem("legal_advisories_theme");
+          var theme = stored || "Dark";
+          var isDark = false;
+          if (theme === "Dark") {
+            isDark = true;
+          } else if (theme === "Light") {
+            isDark = false;
+          } else {
+            isDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+          }
+          if (isDark) {
+            document.documentElement.classList.add("dark");
+            document.documentElement.setAttribute("data-theme", "dark");
+          } else {
+            document.documentElement.classList.remove("dark");
+            document.documentElement.setAttribute("data-theme", "light");
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

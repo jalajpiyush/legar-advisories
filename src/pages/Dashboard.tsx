@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { 
   Folder, Briefcase, Plus, Search, ChevronDown, AlertTriangle,
   Settings2, Wand2, Globe, Building2, 
-  ChevronRight, FileText, Activity, Users, Bot, User, Check, Mic, AudioLines, VenetianMask
+  ChevronRight, FileText, Activity, Users, Bot, User, Check, Mic, AudioLines, VenetianMask, X, Scale
 } from "lucide-react";
 import { ExportMenu } from '../components/ExportMenu';
 import { DynamicForm } from '../components/DynamicForm';
@@ -39,9 +39,45 @@ const isDocumentContent = (content: string) => {
   return false;
 };
 
-export function Dashboard({ currentChatId, onChatIdChange, user }: { currentChatId?: string | null, onChatIdChange?: (id: string | null) => void, user?: any }) {
+export function Dashboard({ 
+  currentChatId, 
+  onChatIdChange, 
+  user,
+  audienceMode: propAudienceMode,
+  onAudienceModeChange
+}: { 
+  currentChatId?: string | null, 
+  onChatIdChange?: (id: string | null) => void, 
+  user?: any,
+  audienceMode?: "user" | "lawyer",
+  onAudienceModeChange?: (mode: "user" | "lawyer") => void
+}) {
+  const [internalAudienceMode, setInternalAudienceMode] = useState<"user" | "lawyer">(() => {
+    return (localStorage.getItem("legal_advisories_audience_mode") as "user" | "lawyer") || "user";
+  });
+  const audienceMode = propAudienceMode || internalAudienceMode;
+
+  useEffect(() => {
+    const handleAudienceChange = (e: any) => {
+      if (e.detail && (e.detail === "user" || e.detail === "lawyer")) {
+        setInternalAudienceMode(e.detail);
+      }
+    };
+    window.addEventListener("audience-mode-changed", handleAudienceChange);
+    return () => window.removeEventListener("audience-mode-changed", handleAudienceChange);
+  }, []);
+
+  const handleAudienceModeChange = (mode: "user" | "lawyer") => {
+    setInternalAudienceMode(mode);
+    localStorage.setItem("legal_advisories_audience_mode", mode);
+    window.dispatchEvent(new CustomEvent("audience-mode-changed", { detail: mode }));
+    if (onAudienceModeChange) onAudienceModeChange(mode);
+  };
+
   const [verificationSent, setVerificationSent] = useState(false);
   const [isIncognito, setIsIncognito] = useState(false);
+  const chatRole = 'general';
+  const geminiModel = 'auto';
   
   const [isRecording, setIsRecording] = useState(false);
   const [knowledgeSuggestions, setKnowledgeSuggestions] = useState<{concepts: string[], precedents: string[], templates: string[]}>({concepts: [], precedents: [], templates: []});
@@ -210,7 +246,7 @@ export function Dashboard({ currentChatId, onChatIdChange, user }: { currentChat
   }, [prompt]);
   const [isLoading, setIsLoading] = useState(false);
   useEffect(() => { isLoadingRef.current = isLoading; }, [isLoading]);
-  const [chatHistory, setChatHistory] = useState<{role: 'user' | 'model', content: string, citations?: {source: string, act: string, section: string, doc: string}[]}[]>([]);
+  const [chatHistory, setChatHistory] = useState<{role: 'user' | 'model', content: string, citations?: {source: string, act: string, section: string, doc: string}[], model?: string, roleName?: string}[]>([]);
 
   useEffect(() => {
     if (chatHistory.length === 0 && user?.uid) {
@@ -234,6 +270,13 @@ export function Dashboard({ currentChatId, onChatIdChange, user }: { currentChat
   
   const [showIncognitoToast, setShowIncognitoToast] = useState<{show: boolean, active: boolean}>({ show: false, active: false });
   const toastRef = useRef<HTMLDivElement>(null);
+  const toastTimerRef = useRef<any>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (showIncognitoToast.show && toastRef.current) {
@@ -244,6 +287,9 @@ export function Dashboard({ currentChatId, onChatIdChange, user }: { currentChat
       });
 
       mc.on('swipeleft', () => {
+        setShowIncognitoToast(prev => ({ ...prev, show: false }));
+      });
+      mc.on('swiperight', () => {
         setShowIncognitoToast(prev => ({ ...prev, show: false }));
       });
 
@@ -271,6 +317,53 @@ export function Dashboard({ currentChatId, onChatIdChange, user }: { currentChat
       }
     }, 100);
   }, [currentChatId]);
+
+  const handleNewChat = () => {
+    setChatHistory([]);
+    setCurrentHistoryId(null);
+    setPrompt("");
+    setUploadedFiles([]);
+    setSelectedTags([]);
+    setIsDeepResearch(false);
+    if (onChatIdChange) onChatIdChange(null);
+    setTimeout(() => {
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+        textareaRef.current.style.height = 'auto';
+      }
+    }, 50);
+  };
+
+  useEffect(() => {
+    const handleStartNewChat = () => {
+      handleNewChat();
+    };
+    window.addEventListener('start-new-chat', handleStartNewChat);
+
+    const handleUseTemplate = (e: any) => {
+      if (e.detail?.prompt) {
+        setPrompt(e.detail.prompt);
+        setTimeout(() => {
+          textareaRef.current?.focus();
+        }, 100);
+      }
+    };
+    window.addEventListener('use-template', handleUseTemplate);
+
+    const pendingPrompt = localStorage.getItem('pending_template_prompt');
+    if (pendingPrompt) {
+      localStorage.removeItem('pending_template_prompt');
+      setPrompt(pendingPrompt);
+      setTimeout(() => {
+        textareaRef.current?.focus();
+      }, 100);
+    }
+
+    return () => {
+      window.removeEventListener('start-new-chat', handleStartNewChat);
+      window.removeEventListener('use-template', handleUseTemplate);
+    };
+  }, [onChatIdChange]);
 
   const [isVaultModalOpen, setIsVaultModalOpen] = useState(false);
   useEffect(() => {
@@ -364,7 +457,9 @@ export function Dashboard({ currentChatId, onChatIdChange, user }: { currentChat
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
           messages: [...chatHistory, userMessage],
-          files: fileParts
+          files: fileParts,
+          role: chatRole,
+          model: geminiModel
         })
       });
 
@@ -385,6 +480,8 @@ export function Dashboard({ currentChatId, onChatIdChange, user }: { currentChat
 
       const data = await res.json();
       const aiContent = data.message?.content || data.reply || "Error parsing response.";
+      const modelUsed = data.message?.model || (geminiModel === 'auto' ? 'gemini-3.5-flash' : geminiModel);
+      const roleName = data.message?.roleName || 'Legal Advisor';
       
       let mockCitations;
       if (aiContent.includes('Section') || aiContent.includes('Act') || aiContent.includes('Article') || aiContent.includes('law')) {
@@ -392,7 +489,13 @@ export function Dashboard({ currentChatId, onChatIdChange, user }: { currentChat
           { source: 'Indian Kanoon', act: 'Negotiable Instruments Act, 1881', section: 'Section 138', doc: 'Dishonour of cheque' }
         ];
       }
-      const modelMsg = { role: 'model' as const, content: aiContent, citations: mockCitations };
+      const modelMsg = { 
+        role: 'model' as const, 
+        content: aiContent, 
+        citations: mockCitations,
+        model: modelUsed,
+        roleName: roleName
+      };
 
       setChatHistory(prev => {
         const newHistory = [...prev, modelMsg];
@@ -460,41 +563,106 @@ export function Dashboard({ currentChatId, onChatIdChange, user }: { currentChat
         )}
       </AnimatePresence>
 
-      {/* Incognito Toggle */}
+      {/* Incognito Toast Notification */}
       <AnimatePresence>
         {showIncognitoToast.show && (
           <motion.div 
             ref={toastRef}
-            initial={{ opacity: 0, y: -20, scale: 0.95 }}
+            initial={{ opacity: 0, y: -16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 25 }}
-            className={`fixed top-6 left-1/2 -translate-x-1/2 z-[100] flex items-start gap-3.5 px-5 py-4 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border text-left min-w-[340px] max-w-md ${
+            exit={{ opacity: 0, y: -16, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 350, damping: 28 }}
+            className={`absolute top-4 sm:top-5 left-1/2 -translate-x-1/2 z-[100] flex items-center justify-between gap-3 px-4 py-3 sm:px-5 sm:py-3.5 rounded-2xl shadow-xl border text-left w-[92%] max-w-[430px] backdrop-blur-md transition-colors ${
               showIncognitoToast.active 
-                ? 'bg-gray-900 dark:bg-neutral-100 text-white dark:text-neutral-900 border-gray-800 dark:border-neutral-200' 
-                : 'bg-white dark:bg-neutral-900 text-gray-800 dark:text-neutral-200 border-gray-200 dark:border-neutral-800'
+                ? 'bg-neutral-900/95 dark:bg-neutral-900/95 text-white border-neutral-800 shadow-[0_12px_40px_rgba(0,0,0,0.25)]' 
+                : 'bg-white/95 dark:bg-neutral-900/95 text-neutral-900 dark:text-neutral-100 border-neutral-200 dark:border-neutral-800 shadow-[0_12px_40px_rgba(0,0,0,0.08)]'
             }`}
           >
-            <div className={`mt-0.5 w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${showIncognitoToast.active ? 'bg-gray-800 dark:bg-gray-200' : 'bg-gray-100 dark:bg-neutral-800'}`}>
-              <VenetianMask className={`w-4.5 h-4.5 ${showIncognitoToast.active ? 'text-gray-300' : 'text-gray-600 dark:text-neutral-400'}`} />
+            <div className="flex items-center gap-3 min-w-0">
+              <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                showIncognitoToast.active 
+                  ? 'bg-white/10 text-white' 
+                  : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300'
+              }`}>
+                <VenetianMask className="w-4 h-4" />
+              </div>
+              <div className="flex flex-col min-w-0">
+                <span className="font-semibold text-[13.5px] leading-tight">
+                  Incognito mode {showIncognitoToast.active ? 'enabled' : 'disabled'}
+                </span>
+                <span className={`text-[12px] truncate leading-normal mt-0.5 ${
+                  showIncognitoToast.active 
+                    ? 'text-neutral-300' 
+                    : 'text-neutral-500 dark:text-neutral-400'
+                }`}>
+                  {showIncognitoToast.active 
+                    ? 'Private session · Chats will not be saved' 
+                    : 'Standard mode · Chats saved to your private history'}
+                </span>
+              </div>
             </div>
-            <div className="flex flex-col gap-0.5">
-              <span className="font-semibold text-[15px]">
-                Incognito mode {showIncognitoToast.active ? 'on' : 'off'}
-              </span>
-              <span className={`text-[13.5px] leading-relaxed ${showIncognitoToast.active ? 'text-gray-300' : 'text-gray-500 dark:text-neutral-400'}`}>
-                {showIncognitoToast.active 
-                  ? 'Your current session is private. New chats and context will not be saved to your history.' 
-                  : 'Your session is now public. New interactions will be persistently saved to your account history.'}
-              </span>
-            </div>
+
+            <button
+              onClick={() => setShowIncognitoToast(prev => ({ ...prev, show: false }))}
+              className={`p-1.5 rounded-lg transition-colors shrink-0 cursor-pointer ${
+                showIncognitoToast.active
+                  ? 'text-neutral-400 hover:text-white hover:bg-white/10'
+                  : 'text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+              }`}
+              title="Dismiss notification"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </motion.div>
         )}
       </AnimatePresence>
 
+      {/* Top Middle Segmented Switcher: 1 User / 2 For Lawyers */}
+      <div className="absolute top-4 sm:top-6 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-180px)]">
+        <div className="p-1 bg-gray-100/90 dark:bg-neutral-900/90 backdrop-blur-md border border-gray-200/80 dark:border-neutral-800 rounded-full shadow-sm flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => handleAudienceModeChange("user")}
+            className={`px-3.5 sm:px-4 py-1.5 rounded-full text-[12.5px] sm:text-[13px] font-medium transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              audienceMode === "user"
+                ? "bg-white dark:bg-neutral-800 text-gray-900 dark:text-neutral-100 shadow-sm font-semibold"
+                : "text-gray-500 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-neutral-200"
+            }`}
+            title="User Mode"
+          >
+            <User className="w-3.5 h-3.5" />
+            <span>User</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleAudienceModeChange("lawyer")}
+            className={`px-3.5 sm:px-4 py-1.5 rounded-full text-[12.5px] sm:text-[13px] font-medium transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              audienceMode === "lawyer"
+                ? "bg-white dark:bg-neutral-800 text-gray-900 dark:text-neutral-100 shadow-sm font-semibold"
+                : "text-gray-500 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-neutral-200"
+            }`}
+            title="For Lawyers Mode"
+          >
+            <Scale className="w-3.5 h-3.5" />
+            <span>For Lawyers</span>
+          </button>
+        </div>
+      </div>
+
       <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-50 flex items-center gap-2">
+        <button
+          id="dashboard-new-chat-btn"
+          onClick={handleNewChat}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-medium transition-all border shadow-sm bg-white dark:bg-neutral-900 text-gray-700 dark:text-neutral-200 border-gray-200 dark:border-neutral-800 hover:bg-gray-50 dark:hover:bg-neutral-800 hover:border-gray-300 dark:hover:border-neutral-700 active:scale-95 cursor-pointer"
+          title="Start a new chat (⌘N)"
+        >
+          <Plus className="w-4 h-4 text-gray-600 dark:text-neutral-300" />
+          <span>New Chat</span>
+        </button>
+
         {isIncognito && (
-          <span className="hidden sm:inline-flex items-center text-[11px] font-medium text-gray-500 dark:text-neutral-400 bg-gray-100 dark:bg-neutral-800 px-2 py-1 rounded-md">
+          <span className="hidden sm:inline-flex items-center gap-1.5 text-[11.5px] font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/60 px-2.5 py-1 rounded-full">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
             History paused
           </span>
         )}
@@ -512,7 +680,8 @@ ${msg.content}`).join('\n\n---\n\n')}
             const newState = !isIncognito;
             setIsIncognito(newState);
             setShowIncognitoToast({ show: true, active: newState });
-            setTimeout(() => setShowIncognitoToast(prev => ({ ...prev, show: false })), 5000);
+            if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+            toastTimerRef.current = setTimeout(() => setShowIncognitoToast(prev => ({ ...prev, show: false })), 4000);
             
             if (newState) {
               setChatHistory([]);
@@ -520,10 +689,10 @@ ${msg.content}`).join('\n\n---\n\n')}
               if (onChatIdChange) onChatIdChange(null);
             }
           }}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-medium transition-all border shadow-sm ${
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-medium transition-all border shadow-sm cursor-pointer ${
             isIncognito 
-              ? 'bg-gray-900 dark:bg-neutral-100 text-gray-100 dark:text-neutral-900 border-gray-900 shadow-md' 
-              : 'bg-white dark:bg-neutral-900 text-gray-600 dark:text-neutral-400 border-gray-200 dark:border-neutral-800 hover:bg-gray-50 dark:bg-neutral-800'
+              ? 'bg-neutral-900 dark:bg-neutral-800 text-white border-neutral-900 dark:border-neutral-700 shadow-md ring-2 ring-neutral-400/20' 
+              : 'bg-white dark:bg-neutral-900 text-gray-600 dark:text-neutral-400 border-gray-200 dark:border-neutral-800 hover:bg-gray-50 dark:hover:bg-neutral-800 hover:text-gray-900 dark:hover:text-neutral-100'
           }`}
           title={isIncognito ? "Incognito mode active. Chat history will not be saved." : "Switch to Incognito mode"}
         >
@@ -539,7 +708,9 @@ ${msg.content}`).join('\n\n---\n\n')}
             {getGreeting()}, {firstName}
           </motion.h1>
           <motion.p layoutId="page-description" className="text-[15px] sm:text-[17px] text-gray-500 dark:text-neutral-400 font-medium text-center max-w-lg">
-            How can Legal Advisories assist you today?
+            {audienceMode === "lawyer"
+              ? "Professional workspace • Case law, statutes, research & matter management."
+              : "How can Legal Advisories assist you today?"}
           </motion.p>
         </div>
       )}
@@ -564,6 +735,13 @@ ${msg.content}`).join('\n\n---\n\n')}
                   )}
                 </div>
                 <div className={`p-4 rounded-2xl ${msg.role === "user" ? "bg-gray-100 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100" : "bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800/80 shadow-sm text-gray-800 dark:text-neutral-200"}`}>
+                  {msg.role === 'model' && msg.roleName && (
+                    <div className="flex items-center gap-2 mb-2 pb-2 border-b border-gray-100 dark:border-neutral-800 text-[11px] text-gray-400">
+                      <span className="font-semibold text-gray-700 dark:text-neutral-300">
+                        {msg.roleName || "Legal Advisor"}
+                      </span>
+                    </div>
+                  )}
                   <div className="text-[15px] prose prose-gray max-w-none prose-p:leading-relaxed">
                     {(() => {
                       const formMatch = msg.content.match(/```json\n([\s\S]*?)\n```/);

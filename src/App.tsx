@@ -79,6 +79,26 @@ export default function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [userUpdateTrigger, setUserUpdateTrigger] = useState(0);
+  const [audienceMode, setAudienceMode] = useState<"user" | "lawyer">(() => {
+    return (localStorage.getItem("legal_advisories_audience_mode") as "user" | "lawyer") || "user";
+  });
+
+  const handleAudienceModeChange = (mode: "user" | "lawyer") => {
+    setAudienceMode(mode);
+    localStorage.setItem("legal_advisories_audience_mode", mode);
+    window.dispatchEvent(new CustomEvent("audience-mode-changed", { detail: mode }));
+  };
+
+  React.useEffect(() => {
+    const handleAudienceEvent = (e: any) => {
+      if (e.detail && (e.detail === "user" || e.detail === "lawyer")) {
+        setAudienceMode(e.detail);
+      }
+    };
+    window.addEventListener("audience-mode-changed", handleAudienceEvent);
+    return () => window.removeEventListener("audience-mode-changed", handleAudienceEvent);
+  }, []);
+
   const [is3DMode, setIs3DMode] = useState(false);
   const mainRef = React.useRef<HTMLElement>(null);
   const [swipeIndicator, setSwipeIndicator] = useState<'left' | 'right' | null>(null);
@@ -141,32 +161,80 @@ export default function App() {
     }
   }, [currentChatId]);
 
+  React.useEffect(() => {
+    const handleStartNewChat = () => {
+      setCurrentChatId(null);
+      setCurrentPage("dashboard");
+    };
+    window.addEventListener('start-new-chat', handleStartNewChat);
+    return () => window.removeEventListener('start-new-chat', handleStartNewChat);
+  }, [setCurrentPage]);
+
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey || e.altKey) && (e.key === 'n' || e.key === 'N')) {
+        const activeTag = document.activeElement?.tagName?.toLowerCase();
+        if (e.altKey || (activeTag !== 'input' && activeTag !== 'textarea')) {
+          e.preventDefault();
+          window.dispatchEvent(new CustomEvent('start-new-chat'));
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
 
   React.useEffect(() => {
     const handleNavigate = (e: any) => {
       const page = e.detail;
-      setCurrentPage(page);
+      if (page === 'appearance') {
+        localStorage.setItem("legal_advisories_settings_tab", "appearance");
+        setCurrentPage("options");
+      } else {
+        setCurrentPage(page);
+      }
     };
     window.addEventListener('navigate', handleNavigate);
     
     // Initialize theme
-    const theme = localStorage.getItem("legal_advisories_theme") || "System Default";
-    if (theme === "Dark") {
-      document.documentElement.classList.add("dark");
-    } else if (theme === "Light") {
-      document.documentElement.classList.remove("dark");
-    } else {
-      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+    const applySavedTheme = () => {
+      const theme = localStorage.getItem("legal_advisories_theme") || "System";
+      if (theme === "Dark") {
         document.documentElement.classList.add("dark");
-      } else {
+      } else if (theme === "Light") {
         document.documentElement.classList.remove("dark");
+      } else {
+        if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          document.documentElement.classList.add("dark");
+        } else {
+          document.documentElement.classList.remove("dark");
+        }
       }
-    }
+    };
+    applySavedTheme();
+
+    const handleThemeChanged = (e: any) => {
+      const newTheme = e.detail;
+      if (newTheme === "Dark") {
+        document.documentElement.classList.add("dark");
+      } else if (newTheme === "Light") {
+        document.documentElement.classList.remove("dark");
+      } else {
+        if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          document.documentElement.classList.add("dark");
+        } else {
+          document.documentElement.classList.remove("dark");
+        }
+      }
+    };
+    window.addEventListener('theme-changed', handleThemeChanged);
     
-    // Listen for OS theme changes if System Default
+    // Listen for OS theme changes if System / System Default
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     const handleChange = (e: MediaQueryListEvent) => {
-      if (localStorage.getItem("legal_advisories_theme") === "System Default" || !localStorage.getItem("legal_advisories_theme")) {
+      const currentTheme = localStorage.getItem("legal_advisories_theme");
+      if (currentTheme === "System" || currentTheme === "System Default" || !currentTheme) {
         if (e.matches) {
           document.documentElement.classList.add("dark");
         } else {
@@ -178,6 +246,7 @@ export default function App() {
     
     return () => {
       window.removeEventListener('navigate', handleNavigate);
+      window.removeEventListener('theme-changed', handleThemeChanged);
       mediaQuery.removeEventListener('change', handleChange);
     };
   }, []);
@@ -213,7 +282,15 @@ export default function App() {
   const renderPage = () => {
     switch (currentPage) {
       case "dashboard":
-        return <Dashboard currentChatId={currentChatId} onChatIdChange={setCurrentChatId} user={currentUser} />;
+        return (
+          <Dashboard 
+            currentChatId={currentChatId} 
+            onChatIdChange={setCurrentChatId} 
+            user={currentUser} 
+            audienceMode={audienceMode}
+            onAudienceModeChange={handleAudienceModeChange}
+          />
+        );
       case "vault":
         return <Vault />;
       case "vault-statements":
@@ -244,6 +321,8 @@ export default function App() {
       case "cases": return <Cases />;
       case "create":
         return <Create />;
+      case "generator":
+        return <Generator />;
       case "tips":
         return <Tips />;
       case "options":
@@ -301,7 +380,9 @@ export default function App() {
         onToggle={() => setIsSidebarOpen(!isSidebarOpen)}
         onLogout={logout}
         user={currentUser}
-        key={`sidebar-${userUpdateTrigger}`}
+        audienceMode={audienceMode}
+        onAudienceModeChange={handleAudienceModeChange}
+        key={`sidebar-${userUpdateTrigger}-${audienceMode}`}
       />
       
       <main 

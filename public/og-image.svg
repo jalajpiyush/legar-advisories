@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <defs>
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0a0b0e"/>
+      <stop offset="50%" stop-color="#0f1117"/>
+      <stop offset="100%" stop-color="#07080a"/>
+    </linearGradient>
+    <linearGradient id="accent-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="50%" stop-color="#60a5fa"/>
+      <stop offset="100%" stop-color="#93c5fd"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="20%" cy="30%" r="60%">
+      <stop offset="0%" stop-color="#1d4ed8" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#1d4ed8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1200" height="630" fill="url(#bg-grad)"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+
+  <!-- Border & Grid line accents -->
+  <rect x="30" y="30" width="1140" height="570" rx="24" fill="none" stroke="#262833" stroke-width="1.5"/>
+
+  <!-- Brand Mark Icon (Scales of Justice & Tech nodes) -->
+  <g transform="translate(100, 110)">
+    <rect width="72" height="72" rx="18" fill="#1e2230" stroke="#3b82f6" stroke-width="2"/>
+    <text x="36" y="52" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="44" font-weight="800" fill="#3b82f6" text-anchor="middle">L</text>
+  </g>
+
+  <!-- Brand Title -->
+  <text x="195" y="158" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="38" font-weight="700" fill="#ffffff" letter-spacing="-0.5">Legal Advisories</text>
+  <rect x="195" y="172" width="160" height="3" rx="1.5" fill="url(#accent-grad)"/>
+
+  <!-- Main Headline -->
+  <text x="100" y="280" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="56" font-weight="800" fill="#ffffff" letter-spacing="-1">
+    Advanced Legal Operating System
+  </text>
+
+  <!-- Subheadline -->
+  <text x="100" y="340" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="24" font-weight="400" fill="#9ca3af">
+    AI-powered platform engineered for high-precision legal research, contract review,
+  </text>
+  <text x="100" y="375" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="24" font-weight="400" fill="#9ca3af">
+    automated drafting, and regulatory compliance intelligence.
+  </text>
+
+  <!-- Feature Pills -->
+  <g transform="translate(100, 440)">
+    <!-- Pill 1 -->
+    <rect x="0" y="0" width="220" height="44" rx="10" fill="#151720" stroke="#2e3346" stroke-width="1"/>
+    <circle cx="24" cy="22" r="5" fill="#3b82f6"/>
+    <text x="40" y="28" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="600" fill="#e5e7eb">Contract Analysis</text>
+
+    <!-- Pill 2 -->
+    <rect x="238" y="0" width="230" height="44" rx="10" fill="#151720" stroke="#2e3346" stroke-width="1"/>
+    <circle cx="262" cy="22" r="5" fill="#3b82f6"/>
+    <text x="278" y="28" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="600" fill="#e5e7eb">Case Law Research</text>
+
+    <!-- Pill 3 -->
+    <rect x="486" y="0" width="230" height="44" rx="10" fill="#151720" stroke="#2e3346" stroke-width="1"/>
+    <circle cx="510" cy="22" r="5" fill="#3b82f6"/>
+    <text x="526" y="28" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="600" fill="#e5e7eb">Automated Drafting</text>
+
+    <!-- Pill 4 -->
+    <rect x="734" y="0" width="240" height="44" rx="10" fill="#151720" stroke="#2e3346" stroke-width="1"/>
+    <circle cx="758" cy="22" r="5" fill="#3b82f6"/>
+    <text x="774" y="28" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="600" fill="#e5e7eb">Compliance Audits</text>
+  </g>
+
+  <!-- Domain Footer Badge -->
+  <g transform="translate(100, 525)">
+    <text x="0" y="18" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="18" font-weight="600" fill="#60a5fa">legaladvisories.in</text>
+    <text x="180" y="18" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="400" fill="#6b7280">• Engineered for Indian Legal Professionals</text>
+  </g>
+</svg>
