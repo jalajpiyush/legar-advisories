@@ -23,7 +23,7 @@ export function Tips() {
       <div className="px-8 py-6 border-b border-gray-100 dark:border-neutral-800 bg-white dark:bg-neutral-900 sticky top-0 z-10">
         <div className="flex items-center justify-between mb-6">
           <div>
-            <motion.h1 layoutId="page-title" className="text-2xl font-serif text-gray-900 dark:text-neutral-100 mb-1">Tips & Tricks</motion.h1>
+            <motion.h1 layoutId="page-title" className="text-2xl font-serif text-gray-900 dark:text-neutral-100 mb-1">Tips</motion.h1>
             <motion.p layoutId="page-description" className="text-[14px] text-gray-500 dark:text-neutral-400">Enhance your productivity with expert advice and best practices.</motion.p>
           </div>
         </div>

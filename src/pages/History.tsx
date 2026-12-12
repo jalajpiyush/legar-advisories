@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Clock, MessageSquare, Wand2, FileText, MoreHorizontal, Filter, ChevronDown, ChevronUp, User, Bot } from 'lucide-react';
+import { Search, Clock, MessageSquare, Wand2, FileText, Filter, ChevronDown, ChevronUp, Trash2, ArrowUpRight, X, AlertTriangle } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { ExportMenu } from '../components/ExportMenu';
 import { getHistory, HistoryItem, deleteHistoryItem, renameHistoryItem } from '../lib/history';
 import { auth } from '../lib/auth';
-import { motion } from "motion/react";
+import { motion, AnimatePresence } from "framer-motion";
 
 interface HistoryProps {
   onResume?: (id: string) => void;
@@ -13,20 +13,22 @@ interface HistoryProps {
 export function History({ onResume }: HistoryProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
-
   const [expandedItem, setExpandedItem] = useState<string | null>(null);
+  const [itemToDelete, setItemToDelete] = useState<HistoryItem | null>(null);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [filterType, setFilterType] = useState<string>("All");
   const [isFilterOpen, setIsFilterOpen] = useState(false);
 
-  const handleDelete = (e: React.MouseEvent, id: string) => {
-    e.stopPropagation();
-    if (confirm("Are you sure you want to delete this conversation?")) {
-      deleteHistoryItem(id);
-      setHistoryItems(getHistory());
+  const confirmDelete = () => {
+    if (!itemToDelete) return;
+    deleteHistoryItem(itemToDelete.id);
+    setHistoryItems(getHistory());
+    if (expandedItem === itemToDelete.id) {
+      setExpandedItem(null);
     }
+    setItemToDelete(null);
   };
 
   const startEdit = (e: React.MouseEvent, item: HistoryItem) => {
@@ -45,9 +47,11 @@ export function History({ onResume }: HistoryProps) {
     setEditingId(null);
   };
 
-
   useEffect(() => {
-    setHistoryItems(getHistory());
+    const refreshHistory = () => setHistoryItems(getHistory());
+    refreshHistory();
+    window.addEventListener("history-updated", refreshHistory);
+    return () => window.removeEventListener("history-updated", refreshHistory);
   }, []);
 
   const availableTypes = ["All", ...Array.from(new Set(historyItems.map(i => i.type)))];
@@ -186,39 +190,79 @@ export function History({ onResume }: HistoryProps) {
                           {item.messages && item.messages.length > 0 && (
                             <ExportMenu title={item.title} content={item.messages.map(msg => `**${msg.role === 'user' ? 'User' : 'Legal Advisories'}**\n\n${msg.content}`).join('\n\n---\n\n')} />
                           )}
-                          <button onClick={(e) => handleDelete(e, item.id)} className="p-2 text-gray-400 dark:text-neutral-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all" title="Delete chat">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                          <button 
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setItemToDelete(item);
+                            }} 
+                            className="p-2 text-gray-400 dark:text-neutral-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition-all cursor-pointer" 
+                            title="Delete conversation"
+                          >
+                            <Trash2 className="w-[18px] h-[18px]" />
                           </button>
-                          <button className="p-2 text-gray-400 dark:text-neutral-500 hover:text-gray-900 dark:text-neutral-100 hover:bg-gray-100 dark:bg-neutral-800 rounded-lg transition-all">
-                            {isExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+                          <button 
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setExpandedItem(isExpanded ? null : item.id);
+                            }}
+                            className="p-2 text-gray-400 dark:text-neutral-500 hover:text-gray-900 dark:text-neutral-100 hover:bg-gray-100 dark:bg-neutral-800 rounded-lg transition-all cursor-pointer"
+                            title={isExpanded ? "Collapse preview" : "Expand conversation preview"}
+                          >
+                            {isExpanded ? <ChevronUp className="w-5 h-5 text-gray-700 dark:text-neutral-200" /> : <ChevronDown className="w-5 h-5" />}
                           </button>
                         </div>
                       </div>
                       
-                      {isExpanded && item.messages && (
-                        <div className="p-6 bg-gray-50 dark:bg-neutral-900/50 border-t border-gray-100 dark:border-neutral-800 space-y-6">
-                          {item.messages.map((msg, idx) => (
-                            <div key={idx} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
-                              <div className={`flex max-w-[85%] ${msg.role === "user" ? "flex-row-reverse" : "flex-row"} gap-4`}>
-                                <div className={`w-8 h-8 flex items-center justify-center shrink-0 ${msg.role === "user" ? "bg-gray-200 dark:bg-neutral-700 text-gray-800 dark:text-neutral-200 rounded-xl" : "bg-black rounded-full"}`}>
-                                  {msg.role === "user" ? (
-                                    auth.currentUser?.photoURL ? (
-                                      <img src={auth.currentUser.photoURL} alt="User" className="w-8 h-8 rounded-xl object-cover" referrerPolicy="no-referrer" />
-                                    ) : (
-                                      <span className="text-[14px] font-medium leading-none">
-                                        {auth.currentUser?.displayName ? auth.currentUser.displayName.substring(0, 1).toUpperCase() : auth.currentUser?.email ? auth.currentUser.email.substring(0, 1).toUpperCase() : "U"}
-                                      </span>
-                                    )
-                                  ) : <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
-                                </div>
-                                <div className={`p-4 rounded-2xl ${msg.role === "user" ? "bg-gray-100 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100" : "bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800/80 shadow-sm text-gray-800 dark:text-neutral-200"}`}>
-                                  <div className="text-[15px] prose prose-gray max-w-none prose-p:leading-relaxed">
-                                    <ReactMarkdown>{msg.content}</ReactMarkdown>
-                                  </div>
-                                </div>
+                      {isExpanded && (
+                        <div className="p-6 bg-gray-50 dark:bg-neutral-900/50 border-t border-gray-100 dark:border-neutral-800 space-y-5 animate-in fade-in duration-200">
+                          {item.messages && item.messages.length > 0 ? (
+                            <>
+                              <div className="flex items-center justify-between pb-3 border-b border-gray-200/70 dark:border-neutral-800">
+                                <span className="text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-neutral-500">
+                                  Previewing {item.messages.length} message{item.messages.length === 1 ? '' : 's'}
+                                </span>
+                                {onResume && item.type === "Chat" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onResume(item.id)}
+                                    className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 flex items-center gap-1 hover:underline cursor-pointer"
+                                  >
+                                    Open in Assistant <ArrowUpRight className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
+                              <div className="space-y-4">
+                                {item.messages.map((msg, idx) => (
+                                  <div key={idx} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
+                                    <div className={`flex max-w-[85%] ${msg.role === "user" ? "flex-row-reverse" : "flex-row"} gap-4`}>
+                                      <div className={`w-8 h-8 flex items-center justify-center shrink-0 ${msg.role === "user" ? "bg-gray-200 dark:bg-neutral-700 text-gray-800 dark:text-neutral-200 rounded-xl" : "bg-black rounded-full"}`}>
+                                        {msg.role === "user" ? (
+                                          auth.currentUser?.photoURL ? (
+                                            <img src={auth.currentUser.photoURL} alt="User" className="w-8 h-8 rounded-xl object-cover" referrerPolicy="no-referrer" />
+                                          ) : (
+                                            <span className="text-[14px] font-medium leading-none">
+                                              {auth.currentUser?.displayName ? auth.currentUser.displayName.substring(0, 1).toUpperCase() : auth.currentUser?.email ? auth.currentUser.email.substring(0, 1).toUpperCase() : "U"}
+                                            </span>
+                                          )
+                                        ) : <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
+                                      </div>
+                                      <div className={`p-4 rounded-2xl ${msg.role === "user" ? "bg-gray-100 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100" : "bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800/80 shadow-sm text-gray-800 dark:text-neutral-200"}`}>
+                                        <div className="text-[15px] prose prose-gray max-w-none prose-p:leading-relaxed dark:prose-invert">
+                                          <ReactMarkdown>{msg.content}</ReactMarkdown>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </>
+                          ) : (
+                            <div className="py-6 text-center text-sm text-gray-500 dark:text-neutral-400">
+                              No messages recorded for this session.
                             </div>
-                          ))}
+                          )}
                         </div>
                       )}
                     </div>
@@ -239,6 +283,60 @@ export function History({ onResume }: HistoryProps) {
           </div>
         </div>
       </div>
+
+      {/* Delete Confirmation Modal (never blocked by iframe sandbox) */}
+      <AnimatePresence>
+        {itemToDelete && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              transition={{ duration: 0.15 }}
+              className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-semibold text-gray-900 dark:text-neutral-100">Delete Conversation?</h3>
+                  <p className="text-xs text-gray-500 dark:text-neutral-400">This action cannot be undone.</p>
+                </div>
+              </div>
+
+              <div className="p-3 bg-gray-50 dark:bg-neutral-800/50 rounded-xl border border-gray-100 dark:border-neutral-800">
+                <p className="text-sm text-gray-700 dark:text-neutral-200 font-medium truncate">
+                  {itemToDelete.title}
+                </p>
+                <div className="flex items-center gap-2 mt-1 text-xs text-gray-400 dark:text-neutral-500">
+                  <span>{itemToDelete.type}</span>
+                  <span>•</span>
+                  <span>{itemToDelete.date}</span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setItemToDelete(null)}
+                  className="px-4 py-2 rounded-xl text-sm font-medium text-gray-700 dark:text-neutral-300 hover:bg-gray-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmDelete}
+                  className="px-4 py-2 rounded-xl text-sm font-medium bg-red-600 hover:bg-red-700 text-white shadow-sm transition-colors cursor-pointer"
+                >
+                  Delete
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

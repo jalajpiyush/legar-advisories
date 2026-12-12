@@ -25,6 +25,7 @@ import { ContactSales } from './pages/ContactSales';
 import { Terms, Privacy, Disclaimer } from './pages/LegalPages';
 import { CookieBanner } from './components/Footer';
 import { Knowledge } from './pages/Knowledge';
+import { updatePageSEO } from './lib/seo';
 import { auth, logout, onAuthStateChanged, User } from './lib/auth';
 import { Menu, ChevronLeft, ChevronRight } from 'lucide-react';
 import { motion, AnimatePresence } from "motion/react";
@@ -33,6 +34,19 @@ import { CommandPalette } from './components/CommandPalette';
 
 export default function App() {
   const [currentPage, _setCurrentPage] = useState<PageId | "landing" | "contact-sales" | "terms" | "privacy" | "disclaimer">(() => {
+    if (typeof window !== "undefined") {
+      const path = window.location.pathname.replace(/^\/+|\/+$/g, "").toLowerCase();
+      if (path === "terms") return "terms";
+      if (path === "privacy" || path === "privacy-policy") return "privacy";
+      if (path === "disclaimer") return "disclaimer";
+      if (path === "contact" || path === "contact-sales") return "contact-sales";
+      if (path === "pricing" || path === "billing") return "billing";
+      if (path === "legal-research" || path === "research") return "research";
+      if (path === "document-analysis") return "document-analysis";
+      if (path === "compliance") return "compliance";
+      if (path === "generator") return "generator";
+      if (path === "dashboard") return "dashboard";
+    }
     return (localStorage.getItem("currentPage") as any) || "landing";
   });
 
@@ -71,8 +85,26 @@ export default function App() {
   const [currentChatId, setCurrentChatId] = useState<string | null>(() => localStorage.getItem("currentChatId"));
 
   React.useEffect(() => {
+    updatePageSEO(currentPage);
     if (currentPage !== "landing" && currentPage !== "contact-sales" && currentPage !== "terms" && currentPage !== "privacy" && currentPage !== "disclaimer") {
       localStorage.setItem("currentPage", currentPage);
+    }
+
+    if (typeof window !== "undefined") {
+      const publicPathMap: Record<string, string> = {
+        landing: "/",
+        "contact-sales": "/contact",
+        terms: "/terms",
+        privacy: "/privacy-policy",
+        disclaimer: "/disclaimer",
+        research: "/legal-research",
+        "document-analysis": "/document-analysis",
+        billing: "/pricing",
+      };
+      const targetPath = publicPathMap[currentPage];
+      if (targetPath && window.location.pathname !== targetPath) {
+        window.history.replaceState({ page: currentPage }, "", targetPath);
+      }
     }
   }, [currentPage]);
 
@@ -363,7 +395,7 @@ export default function App() {
       case "compliance": return "Compliance Manager";
       case "generator": return "Contract Generator";
       case "create": return "Create New";
-      case "tips": return "Tips & Tricks";
+      case "tips": return "Tips";
       case "options": return "Settings";
       default: return "Legal Advisories";
     }
@@ -380,9 +412,7 @@ export default function App() {
         onToggle={() => setIsSidebarOpen(!isSidebarOpen)}
         onLogout={logout}
         user={currentUser}
-        audienceMode={audienceMode}
-        onAudienceModeChange={handleAudienceModeChange}
-        key={`sidebar-${userUpdateTrigger}-${audienceMode}`}
+        key={`sidebar-${userUpdateTrigger}`}
       />
       
       <main 
@@ -399,7 +429,7 @@ export default function App() {
           </button>
         )}
         
-        <div className="flex-1 overflow-y-auto z-10 relative custom-scrollbar flex flex-col">
+        <div className={`flex-1 ${currentPage === 'dashboard' ? 'overflow-hidden' : 'overflow-y-auto'} z-10 relative custom-scrollbar flex flex-col`}>
           <AnimatePresence mode="wait">
             <motion.div
               key={currentPage}
@@ -407,7 +437,7 @@ export default function App() {
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -30 }}
               transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-              className="flex-1 flex flex-col min-h-full"
+              className="flex-1 flex flex-col min-h-full h-full"
             >
               {renderPage()}
             </motion.div>

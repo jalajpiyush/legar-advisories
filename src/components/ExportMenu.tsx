@@ -32,8 +32,7 @@ export function ExportMenu({ title, content, className, align = 'right', buttonV
       setIsExporting(true);
       switch (type) {
         case 'pdf':
-          const html = await markdownToHtml(content);
-          await exportToPDF(title, html);
+          await exportToPDF(title, content);
           break;
         case 'docx':
           await exportToWord(title, content);

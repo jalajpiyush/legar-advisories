@@ -1,16 +1,23 @@
-import React, { useState } from 'react';
-import { Settings, User, Bell, Shield, Key, Database, Globe, Monitor, CreditCard, Sun } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { 
+  Settings, User, Bell, Shield, Key, Database, Globe, Monitor, CreditCard, 
+  Sun, Scale, Building2, Sparkles, ShieldCheck, Check, CheckCircle2, 
+  Printer, BookOpen, AlertCircle, Stamp, Lock, FileText, ChevronRight
+} from 'lucide-react';
 import { User as FirebaseUser, db } from '../lib/auth';
 import { doc, getDoc, collection, query, where, orderBy, limit, getDocs } from 'firebase/firestore';
 import { motion } from "motion/react";
 
 const optionTabs = [
-  { id: "overview", label: "Account Dashboard", icon: Monitor },
-  { id: "account", label: "Account", icon: User },
+  { id: "legal", label: "Practice & Jurisdiction", icon: Scale },
+  { id: "letterhead", label: "Letterhead & Watermark", icon: Building2 },
+  { id: "engine", label: "AI Rigor & Guardrails", icon: Sparkles },
   { id: "appearance", label: "Appearance", icon: Sun },
-  { id: "notifications", label: "Notifications", icon: Bell },
-  { id: "privacy", label: "Privacy & Security", icon: Shield },
-  { id: "plan", label: "Upgrade", icon: CreditCard },
+  { id: "privacy", label: "Privilege & Security", icon: Shield },
+  { id: "account", label: "Advocate Profile", icon: User },
+  { id: "notifications", label: "Alerts & Notifications", icon: Bell },
+  { id: "overview", label: "Account Dashboard", icon: Monitor },
+  { id: "plan", label: "Chambers Tier & Usage", icon: CreditCard },
 ];
 
 interface OptionsProps { user?: FirebaseUser | null; onUpdate?: () => void; }
@@ -161,6 +168,74 @@ export function Options({ user, onUpdate }: OptionsProps) {
     }
   }, [user]);
 
+  // Legal Practice & Jurisdiction Settings
+  const [jurisdiction, setJurisdiction] = useState(() => 
+    localStorage.getItem("legal_advisories_jurisdiction") || "Supreme Court of India"
+  );
+  const [criminalRegime, setCriminalRegime] = useState(() => 
+    localStorage.getItem("legal_advisories_criminal_regime") || "dual"
+  );
+  const [citationStyle, setCitationStyle] = useState(() => 
+    localStorage.getItem("legal_advisories_citation_style") || "scc"
+  );
+  const [barCouncil, setBarCouncil] = useState(() => 
+    localStorage.getItem("legal_advisories_bar_council") || "Bar Council of Delhi"
+  );
+  const [bciEnrollment, setBciEnrollment] = useState(() => 
+    localStorage.getItem("legal_advisories_bci_enrollment") || "D/1482/2018"
+  );
+  const [advocateTitle, setAdvocateTitle] = useState(() => 
+    localStorage.getItem("legal_advisories_advocate_title") || "Advocate-on-Record"
+  );
+
+  // Letterhead & Watermarking Settings
+  const [chamberName, setChamberName] = useState(() => 
+    localStorage.getItem("legal_advisories_chamber_name") || "M. K. Sharma & Associates"
+  );
+  const [chamberAddress, setChamberAddress] = useState(() => 
+    localStorage.getItem("legal_advisories_chamber_address") || "Chamber No. 412, Lawyers' Chambers Block, High Court of Delhi, New Delhi - 110003"
+  );
+  const [chamberContact, setChamberContact] = useState(() => 
+    localStorage.getItem("legal_advisories_chamber_contact") || "+91 98110 24890 · chambers@delhibar.org"
+  );
+  const [watermarkText, setWatermarkText] = useState(() => 
+    localStorage.getItem("legal_advisories_watermark") || "CONFIDENTIAL · ATTORNEY-CLIENT PRIVILEGED"
+  );
+
+  // AI Rigor & Guardrails
+  const [strictStatutoryCheck, setStrictStatutoryCheck] = useState(() => 
+    localStorage.getItem("legal_advisories_strict_statutory") !== "false"
+  );
+  const [piiRedaction, setPiiRedaction] = useState(() => 
+    localStorage.getItem("legal_advisories_pii_redaction") !== "false"
+  );
+  const [courtFeeEstimator, setCourtFeeEstimator] = useState(() => 
+    localStorage.getItem("legal_advisories_court_fee_estimator") !== "false"
+  );
+  const [reasoningDepth, setReasoningDepth] = useState(() => 
+    localStorage.getItem("legal_advisories_reasoning_depth") || "deep"
+  );
+  const [legalSavedToast, setLegalSavedToast] = useState(false);
+
+  const saveLegalSettings = () => {
+    localStorage.setItem("legal_advisories_jurisdiction", jurisdiction);
+    localStorage.setItem("legal_advisories_criminal_regime", criminalRegime);
+    localStorage.setItem("legal_advisories_citation_style", citationStyle);
+    localStorage.setItem("legal_advisories_bar_council", barCouncil);
+    localStorage.setItem("legal_advisories_bci_enrollment", bciEnrollment);
+    localStorage.setItem("legal_advisories_advocate_title", advocateTitle);
+    localStorage.setItem("legal_advisories_chamber_name", chamberName);
+    localStorage.setItem("legal_advisories_chamber_address", chamberAddress);
+    localStorage.setItem("legal_advisories_chamber_contact", chamberContact);
+    localStorage.setItem("legal_advisories_watermark", watermarkText);
+    localStorage.setItem("legal_advisories_strict_statutory", String(strictStatutoryCheck));
+    localStorage.setItem("legal_advisories_pii_redaction", String(piiRedaction));
+    localStorage.setItem("legal_advisories_court_fee_estimator", String(courtFeeEstimator));
+    localStorage.setItem("legal_advisories_reasoning_depth", reasoningDepth);
+    setLegalSavedToast(true);
+    setTimeout(() => setLegalSavedToast(false), 2500);
+  };
+
   return (
     <div className="flex flex-col h-full bg-[#f8f9fa] dark:bg-[#090a0d] pt-16 md:pt-0 overflow-y-auto">
       <div className="max-w-[1100px] w-full mx-auto p-6 md:p-10 space-y-7">
@@ -205,6 +280,454 @@ export function Options({ user, onUpdate }: OptionsProps) {
 
           {/* Tab Content Card */}
           <div className="flex-1 w-full bg-white dark:bg-[#121316] border border-gray-200 dark:border-neutral-800/80 rounded-2xl p-6 sm:p-8 shadow-sm">
+            {/* PRACTICE & JURISDICTION TAB */}
+            {activeTab === "legal" && (
+              <div className="space-y-6">
+                <div className="border-b border-gray-100 dark:border-neutral-800/80 pb-5 flex items-start justify-between">
+                  <div>
+                    <h2 className="text-xl font-bold text-gray-900 dark:text-neutral-100 flex items-center gap-2.5">
+                      <Scale className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+                      Practice & Court Jurisdiction
+                    </h2>
+                    <p className="text-[14px] text-gray-500 dark:text-neutral-400 mt-1">
+                      Configure your primary court forum, statutory criminal regime, and citation standards.
+                    </p>
+                  </div>
+                  <button
+                    onClick={saveLegalSettings}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 text-[13px] font-semibold hover:bg-neutral-800 dark:hover:bg-neutral-100 transition-colors shadow-xs"
+                  >
+                    {legalSavedToast ? <Check className="w-4 h-4 text-emerald-400" /> : null}
+                    <span>{legalSavedToast ? 'Saved' : 'Save Changes'}</span>
+                  </button>
+                </div>
+
+                {/* Primary Forum Selection */}
+                <div>
+                  <label className="block text-[13px] font-semibold text-gray-800 dark:text-neutral-200 mb-2">
+                    Primary Forum / Jurisdiction
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {[
+                      { id: "Supreme Court of India", label: "Supreme Court of India", code: "SCI · Apex Forum" },
+                      { id: "High Court of Delhi", label: "High Court of Delhi", code: "DHC · Commercial Div" },
+                      { id: "High Court of Bombay", label: "High Court of Bombay", code: "BHC · Principal Seat" },
+                      { id: "High Court of Karnataka", label: "High Court of Karnataka", code: "KHC · Bengaluru" },
+                      { id: "High Court of Allahabad", label: "High Court of Allahabad", code: "AHC · Prayagraj/Lucknow" },
+                      { id: "NCLT / NCLAT", label: "NCLT & NCLAT", code: "Insolvency & Company Law" },
+                      { id: "Consumer Commission", label: "Consumer Commission", code: "NCDRC · State Commissions" },
+                      { id: "Debt Recovery Tribunal", label: "Debt Recovery Tribunal", code: "DRT / DRAT" },
+                    ].map((forum) => {
+                      const isSelected = jurisdiction === forum.id;
+                      return (
+                        <div
+                          key={forum.id}
+                          onClick={() => setJurisdiction(forum.id)}
+                          className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all ${
+                            isSelected
+                              ? 'border-blue-600 dark:border-blue-500 bg-blue-50/40 dark:bg-blue-950/20 shadow-xs'
+                              : 'border-gray-200 dark:border-neutral-800 hover:border-gray-300 dark:hover:border-neutral-700 bg-gray-50/50 dark:bg-neutral-900/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-[13px] font-semibold text-gray-900 dark:text-neutral-100">
+                              {forum.label}
+                            </span>
+                            {isSelected && (
+                              <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                            )}
+                          </div>
+                          <span className="text-[11px] text-gray-500 dark:text-neutral-400 font-mono">
+                            {forum.code}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Criminal Statutory Regime */}
+                <div className="pt-4 border-t border-gray-100 dark:border-neutral-800">
+                  <label className="block text-[13px] font-semibold text-gray-800 dark:text-neutral-200 mb-1">
+                    Statutory Criminal Regime
+                  </label>
+                  <p className="text-[12px] text-gray-500 dark:text-neutral-400 mb-3">
+                    Select how the AI handles the transition between old colonial codes and the Bharatiya Sanhitas (2023).
+                  </p>
+                  <div className="space-y-2">
+                    {[
+                      { 
+                        id: 'dual', 
+                        title: 'Concordance Dual-Mode (Recommended)', 
+                        desc: 'Cites both Bharatiya Nyaya Sanhita (BNS 2023) and Indian Penal Code (IPC 1860) equivalents concurrently.' 
+                      },
+                      { 
+                        id: 'bns', 
+                        title: 'New Criminal Codes Only', 
+                        desc: 'Strictly cites BNS 2023, BNSS 2023, and Bharatiya Sakshya Adhiniyam (BSA 2023).' 
+                      },
+                      { 
+                        id: 'ipc', 
+                        title: 'Legacy Codes Only (Prior to July 1, 2024)', 
+                        desc: 'For pending criminal trials registered prior to July 2024 under IPC 1860 and CrPC 1973.' 
+                      },
+                    ].map((mode) => (
+                      <label 
+                        key={mode.id} 
+                        className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
+                          criminalRegime === mode.id
+                            ? 'border-blue-600 dark:border-blue-500 bg-blue-50/30 dark:bg-blue-950/20'
+                            : 'border-gray-200 dark:border-neutral-800 hover:border-gray-300 dark:hover:border-neutral-700'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="criminalRegime"
+                          checked={criminalRegime === mode.id}
+                          onChange={() => setCriminalRegime(mode.id)}
+                          className="mt-1 text-blue-600 focus:ring-blue-500"
+                        />
+                        <div>
+                          <div className="text-[13px] font-semibold text-gray-900 dark:text-neutral-100">
+                            {mode.title}
+                          </div>
+                          <div className="text-[12px] text-gray-500 dark:text-neutral-400 mt-0.5">
+                            {mode.desc}
+                          </div>
+                        </div>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Citation Standard & Bar Council */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-gray-100 dark:border-neutral-800">
+                  <div>
+                    <label className="block text-[13px] font-semibold text-gray-800 dark:text-neutral-200 mb-1">
+                      Legal Citation System
+                    </label>
+                    <select
+                      value={citationStyle}
+                      onChange={(e) => setCitationStyle(e.target.value)}
+                      className="w-full bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-lg px-3 py-2 text-[13px] text-gray-900 dark:text-neutral-100 focus:outline-none focus:border-blue-600"
+                    >
+                      <option value="scc">Supreme Court Cases (SCC) / AIR Format</option>
+                      <option value="ili">Indian Law Institute (ILI) Standard</option>
+                      <option value="bluebook">Bluebook 21st Edition (Uniform Style)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[13px] font-semibold text-gray-800 dark:text-neutral-200 mb-1">
+                      State Bar Council Affiliation
+                    </label>
+                    <select
+                      value={barCouncil}
+                      onChange={(e) => setBarCouncil(e.target.value)}
+                      className="w-full bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-lg px-3 py-2 text-[13px] text-gray-900 dark:text-neutral-100 focus:outline-none focus:border-blue-600"
+                    >
+                      <option value="Bar Council of Delhi">Bar Council of Delhi (BCD)</option>
+                      <option value="Bar Council of Maharashtra & Goa">Bar Council of Maharashtra & Goa</option>
+                      <option value="Bar Council of Karnataka">Bar Council of Karnataka</option>
+                      <option value="Bar Council of Uttar Pradesh">Bar Council of Uttar Pradesh</option>
+                      <option value="Bar Council of Tamil Nadu">Bar Council of Tamil Nadu & Puducherry</option>
+                      <option value="Bar Council of West Bengal">Bar Council of West Bengal</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-[13px] font-semibold text-gray-800 dark:text-neutral-200 mb-1">
+                      BCI Enrollment Number
+                    </label>
+                    <input
+                      type="text"
+                      value={bciEnrollment}
+                      onChange={(e) => setBciEnrollment(e.target.value)}
+                      placeholder="e.g. D/1482/2018"
+                      className="w-full bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-lg px-3 py-2 text-[13px] font-mono text-gray-900 dark:text-neutral-100 focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[13px] font-semibold text-gray-800 dark:text-neutral-200 mb-1">
+                      Advocate Designation
+                    </label>
+                    <select
+                      value={advocateTitle}
+                      onChange={(e) => setAdvocateTitle(e.target.value)}
+                      className="w-full bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-lg px-3 py-2 text-[13px] text-gray-900 dark:text-neutral-100 focus:outline-none focus:border-blue-600"
+                    >
+                      <option value="Advocate-on-Record">Advocate-on-Record (AOR), Supreme Court</option>
+                      <option value="Senior Advocate">Senior Advocate</option>
+                      <option value="Advocate & Legal Consultant">Advocate & Legal Consultant</option>
+                      <option value="Managing Partner">Managing Partner (Law Firm)</option>
+                      <option value="General Counsel">General Counsel / In-House Legal</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* LETTERHEAD & WATERMARK STUDIO TAB */}
+            {activeTab === "letterhead" && (
+              <div className="space-y-6">
+                <div className="border-b border-gray-100 dark:border-neutral-800/80 pb-5 flex items-start justify-between">
+                  <div>
+                    <h2 className="text-xl font-bold text-gray-900 dark:text-neutral-100 flex items-center gap-2.5">
+                      <Building2 className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+                      Chamber Letterhead & Document Studio Branding
+                    </h2>
+                    <p className="text-[14px] text-gray-500 dark:text-neutral-400 mt-1">
+                      Customize how drafted notices, petitions, and contracts appear when exported or printed.
+                    </p>
+                  </div>
+                  <button
+                    onClick={saveLegalSettings}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 text-[13px] font-semibold hover:bg-neutral-800 dark:hover:bg-neutral-100 transition-colors shadow-xs"
+                  >
+                    {legalSavedToast ? <Check className="w-4 h-4 text-emerald-400" /> : null}
+                    <span>{legalSavedToast ? 'Saved' : 'Save Changes'}</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {/* Left: Inputs */}
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-[13px] font-semibold text-gray-800 dark:text-neutral-200 mb-1">
+                        Chamber / Law Firm Name
+                      </label>
+                      <input
+                        type="text"
+                        value={chamberName}
+                        onChange={(e) => setChamberName(e.target.value)}
+                        placeholder="e.g. M. K. Sharma & Associates"
+                        className="w-full bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-lg px-3 py-2 text-[13px] font-serif text-gray-900 dark:text-neutral-100 focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[13px] font-semibold text-gray-800 dark:text-neutral-200 mb-1">
+                        Chambers Office Address
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={chamberAddress}
+                        onChange={(e) => setChamberAddress(e.target.value)}
+                        placeholder="e.g. Chamber No. 412, Lawyers' Chambers Block, High Court of Delhi"
+                        className="w-full bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-lg px-3 py-2 text-[13px] text-gray-900 dark:text-neutral-100 focus:outline-none focus:border-blue-600 resize-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[13px] font-semibold text-gray-800 dark:text-neutral-200 mb-1">
+                        Contact Details (Email & Phone)
+                      </label>
+                      <input
+                        type="text"
+                        value={chamberContact}
+                        onChange={(e) => setChamberContact(e.target.value)}
+                        placeholder="e.g. +91 98110 24890 · chambers@delhibar.org"
+                        className="w-full bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-lg px-3 py-2 text-[13px] text-gray-900 dark:text-neutral-100 focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[13px] font-semibold text-gray-800 dark:text-neutral-200 mb-1">
+                        Document Studio Watermark
+                      </label>
+                      <div className="space-y-2">
+                        {[
+                          "CONFIDENTIAL · ATTORNEY-CLIENT PRIVILEGED",
+                          "DRAFT · NOT FOR EXECUTION",
+                          "OFFICIAL ADVOCATE WORK PRODUCT",
+                          "INSPECTION COPY ONLY"
+                        ].map((wm) => (
+                          <div
+                            key={wm}
+                            onClick={() => setWatermarkText(wm)}
+                            className={`px-3 py-2 rounded-lg border text-[12px] font-mono cursor-pointer transition-colors ${
+                              watermarkText === wm
+                                ? 'border-blue-600 dark:border-blue-500 bg-blue-50/40 dark:bg-blue-950/20 text-blue-700 dark:text-blue-300 font-semibold'
+                                : 'border-gray-200 dark:border-neutral-800 hover:border-gray-300 dark:hover:border-neutral-700 text-gray-600 dark:text-neutral-400'
+                            }`}
+                          >
+                            {wm}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right: Real-time Live Letterhead Preview */}
+                  <div>
+                    <label className="block text-[13px] font-semibold text-gray-800 dark:text-neutral-200 mb-2">
+                      Live Letterhead & Watermark Preview
+                    </label>
+                    <div className="relative aspect-[1/1.25] w-full bg-[#FAF9F5] dark:bg-[#0c0d10] border border-neutral-300 dark:border-neutral-800 rounded-xl p-6 shadow-md flex flex-col justify-between overflow-hidden">
+                      {/* Diagonal Watermark */}
+                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none">
+                        <span className="text-[14px] sm:text-[16px] font-mono font-bold tracking-widest text-neutral-300/40 dark:text-neutral-700/30 transform -rotate-45 text-center px-4">
+                          {watermarkText}
+                        </span>
+                      </div>
+
+                      {/* Header */}
+                      <div className="border-b border-neutral-300/70 dark:border-neutral-800 pb-3 text-center relative z-10">
+                        <div className="text-[15px] font-serif font-bold text-neutral-900 dark:text-neutral-100 uppercase tracking-wide">
+                          {chamberName || 'CHAMBERS OF ADVOCATES'}
+                        </div>
+                        <div className="text-[10px] text-neutral-600 dark:text-neutral-400 font-serif italic mt-0.5">
+                          {advocateTitle} · {barCouncil} ({bciEnrollment})
+                        </div>
+                        <div className="text-[9px] text-neutral-500 dark:text-neutral-500 font-mono mt-1">
+                          {chamberAddress}
+                        </div>
+                        <div className="text-[9px] text-neutral-500 dark:text-neutral-500 font-mono">
+                          {chamberContact}
+                        </div>
+                      </div>
+
+                      {/* Body Sample */}
+                      <div className="space-y-2 py-4 text-[10px] font-serif text-neutral-700 dark:text-neutral-300 leading-relaxed relative z-10">
+                        <div className="flex justify-between font-mono text-[9px] text-neutral-400">
+                          <span>REF: LA/ADV/2026/04</span>
+                          <span>DATE: OCTOBER 14, 2026</span>
+                        </div>
+                        <div className="font-bold text-center text-[11px] underline mt-2">
+                          LEGAL DEMAND NOTICE UNDER SECTION 138 OF NI ACT
+                        </div>
+                        <p className="indent-4 text-justify">
+                          UNDER INSTRUCTIONS FROM AND ON BEHALF OF OUR CLIENT, WE HEREBY CALL UPON YOU TO DISCHARGE THE LIQUIDATED LIABILITY ARISING FROM CHEQUE NO. 849201...
+                        </p>
+                      </div>
+
+                      {/* Footer */}
+                      <div className="border-t border-neutral-200 dark:border-neutral-800 pt-2 flex justify-between items-center text-[9px] font-mono text-neutral-400 relative z-10">
+                        <span>LEGAL ADVISORIES ENGINE</span>
+                        <span>CONFIDENTIAL ATTORNEY DRAFT</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* AI RIGOR & GUARDRAILS TAB */}
+            {activeTab === "engine" && (
+              <div className="space-y-6">
+                <div className="border-b border-gray-100 dark:border-neutral-800/80 pb-5 flex items-start justify-between">
+                  <div>
+                    <h2 className="text-xl font-bold text-gray-900 dark:text-neutral-100 flex items-center gap-2.5">
+                      <Sparkles className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+                      AI Reasoning Rigor & Guardrails
+                    </h2>
+                    <p className="text-[14px] text-gray-500 dark:text-neutral-400 mt-1">
+                      Enforce statutory verification depth, automated PII scrubbing, and court fee calculations.
+                    </p>
+                  </div>
+                  <button
+                    onClick={saveLegalSettings}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 text-[13px] font-semibold hover:bg-neutral-800 dark:hover:bg-neutral-100 transition-colors shadow-xs"
+                  >
+                    {legalSavedToast ? <Check className="w-4 h-4 text-emerald-400" /> : null}
+                    <span>{legalSavedToast ? 'Saved' : 'Save Changes'}</span>
+                  </button>
+                </div>
+
+                <div className="space-y-4">
+                  {/* Strict Statutory Cross-Check */}
+                  <div className="flex items-center justify-between p-4 rounded-xl border border-gray-200 dark:border-neutral-800 bg-gray-50/40 dark:bg-neutral-900/30">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                        <h3 className="text-[14px] font-semibold text-gray-900 dark:text-neutral-100">
+                          Strict Statutory Bare-Act Verification
+                        </h3>
+                      </div>
+                      <p className="text-[12px] text-gray-500 dark:text-neutral-400 mt-1 max-w-xl">
+                        Mandates that every cited Indian statutory section is validated against verified bare-act tables before rendering citation cards.
+                      </p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input 
+                        type="checkbox" 
+                        className="sr-only peer" 
+                        checked={strictStatutoryCheck}
+                        onChange={(e) => setStrictStatutoryCheck(e.target.checked)}
+                      />
+                      <div className="w-11 h-6 bg-gray-200 dark:bg-neutral-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:bg-neutral-900 after:border-gray-300 dark:border-neutral-700 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                    </label>
+                  </div>
+
+                  {/* PII Redaction */}
+                  <div className="flex items-center justify-between p-4 rounded-xl border border-gray-200 dark:border-neutral-800 bg-gray-50/40 dark:bg-neutral-900/30">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        <h3 className="text-[14px] font-semibold text-gray-900 dark:text-neutral-100">
+                          Client Data & PII Scrubbing (Aadhaar / PAN / Bank)
+                        </h3>
+                      </div>
+                      <p className="text-[12px] text-gray-500 dark:text-neutral-400 mt-1 max-w-xl">
+                        Automatically masks sensitive identification details (Aadhaar 12-digit, PAN numbers, bank accounts) when previewing or sharing drafts.
+                      </p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input 
+                        type="checkbox" 
+                        className="sr-only peer" 
+                        checked={piiRedaction}
+                        onChange={(e) => setPiiRedaction(e.target.checked)}
+                      />
+                      <div className="w-11 h-6 bg-gray-200 dark:bg-neutral-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:bg-neutral-900 after:border-gray-300 dark:border-neutral-700 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                    </label>
+                  </div>
+
+                  {/* Court Fee & Stamp Duty Estimator */}
+                  <div className="flex items-center justify-between p-4 rounded-xl border border-gray-200 dark:border-neutral-800 bg-gray-50/40 dark:bg-neutral-900/30">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Stamp className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                        <h3 className="text-[14px] font-semibold text-gray-900 dark:text-neutral-100">
+                          Stamp Duty & Ad-Valorem Court Fee Estimator
+                        </h3>
+                      </div>
+                      <p className="text-[12px] text-gray-500 dark:text-neutral-400 mt-1 max-w-xl">
+                        Calculates indicative e-stamp duty rates (e.g. Article 5 Schedule 1-A) and Court Fees Act schedules for commercial agreements and plaints.
+                      </p>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input 
+                        type="checkbox" 
+                        className="sr-only peer" 
+                        checked={courtFeeEstimator}
+                        onChange={(e) => setCourtFeeEstimator(e.target.checked)}
+                      />
+                      <div className="w-11 h-6 bg-gray-200 dark:bg-neutral-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:bg-neutral-900 after:border-gray-300 dark:border-neutral-700 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                    </label>
+                  </div>
+
+                  {/* Privilege & Retention Guarantee */}
+                  <div className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-900 text-neutral-100 dark:bg-neutral-950">
+                    <div className="flex items-start gap-3">
+                      <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                      <div>
+                        <div className="text-[13px] font-semibold text-white">
+                          Attorney-Client Privilege & Zero Retention Standard
+                        </div>
+                        <p className="text-[12px] text-neutral-400 mt-1 leading-relaxed">
+                          All case records, notices, and client queries are encrypted in transit and at rest. Prompts and legal drafts are strictly excluded from AI model training datasets in compliance with Indian Evidence Act Section 126 & BCI Professional Ethics Rules.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {activeTab === "appearance" && (
               <div className="space-y-6">
                 {/* Appearance Header */}

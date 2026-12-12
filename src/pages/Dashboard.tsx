@@ -3,11 +3,15 @@ import { motion, AnimatePresence } from "motion/react";
 import { 
   Folder, Briefcase, Plus, Search, ChevronDown, AlertTriangle,
   Settings2, Wand2, Globe, Building2, 
-  ChevronRight, FileText, Activity, Users, Bot, User, Check, Mic, AudioLines, VenetianMask, X, Scale
+  ChevronRight, FileText, Activity, Users, Bot, User, Check, Mic, AudioLines, VenetianMask, X, Scale,
+  ArrowUpRight, BookOpen, ShieldCheck, Sparkles, Copy, Volume2, VolumeX
 } from "lucide-react";
 import { ExportMenu } from '../components/ExportMenu';
 import { DynamicForm } from '../components/DynamicForm';
 import { FeedbackButtons } from '../components/FeedbackButtons';
+import { DocumentStudioPanel, DocumentStudioItem } from '../components/DocumentStudioPanel';
+import { CitationInspectorDrawer, CitationData } from '../components/CitationInspectorDrawer';
+import { extractCitationsFromContent } from '../lib/statutoryKnowledge';
 import ReactMarkdown from "react-markdown";
 
 import { addHistoryItem, updateHistoryItemMessages, getHistoryItem, ChatMessage } from "../lib/history";
@@ -16,27 +20,76 @@ import { useLiveVoice } from '../hooks/useLiveVoice';
 
 import Hammer from 'hammerjs';
 
+export function isExplicitDraftingRequest(userPrompt?: string, selectedRole?: string): boolean {
+  if (selectedRole === 'drafting') return true;
+  if (!userPrompt) return false;
+  const p = userPrompt.toLowerCase().trim();
+  const hasDraftVerb = /\b(draft|drafting|prepare|formulate|generate|write|compose|create)\b/i.test(p);
+  const hasInstrumentNoun = /\b(notice|agreement|contract|deed|affidavit|petition|mou|power of attorney|poa|plaint|written statement|vakalatnama|indemnity bond|relinquishment|will|lease|nda)\b/i.test(p);
+  return hasDraftVerb && hasInstrumentNoun;
+}
 
+export function isEnactedLegalDraft(content: string): boolean {
+  if (!content || content.length < 250) return false;
 
-const isDocumentContent = (content: string) => {
-  if (!content) return false;
+  // Conversational markers that indicate this is chat / advice / Q&A, NOT a draft instrument
+  const conversationalMarkers = [
+    /^(?:Here is an explanation|Under Indian law|In India|To answer your question|Based on your query|Section \d+ of the (?:IPC|BNS|NI Act|CrPC|BNSS) provides that)/i,
+    /^(?:Here are the key points|Summary:|Key Takeaways:|In conclusion|Please note that you should consult)/i,
+    /(?:consult an advocate|for legal advice only|as per legal precedents|the court held that)/i
+  ];
   
-  // Extract textContent to check length without the JSON form
-  let textContent = content;
+  const hasConversationalPreamble = conversationalMarkers.some(re => re.test(content.slice(0, 300)));
+
+  // Formal legal instrument structural signatures
+  const formalInstrumentHeader = /^(?:#+\s*|\*\*)(?:LEGAL DEMAND NOTICE|NOTICE UNDER SECTION|IN THE COURT OF|BEFORE THE HON'BLE|THIS DEED OF|THIS (?:COMMERCIAL )?AGREEMENT|NON-DISCLOSURE AGREEMENT|EMPLOYMENT AGREEMENT|AFFIDAVIT OF|MEMORANDUM OF UNDERSTANDING|POWER OF ATTORNEY|SPECIAL POWER OF ATTORNEY|INDEMNITY BOND|RELINQUISHMENT DEED|SALE DEED|LEASE AGREEMENT|RENT AGREEMENT)/im.test(content);
+
+  const formalLegalRecitals = /(?:IN WITNESS WHEREOF|NOW THIS DEED WITNESSETH|NOW THEREFORE THIS AGREEMENT WITNESSETH|WHEREAS(?:,|\s+the\s+)|AND WHEREAS|BETWEEN[\s\S]{1,120}AND|PARTY OF THE FIRST PART|PARTY OF THE SECOND PART|HEREINAFTER REFERRED TO AS|VERIFICATION\s*\n|DEPONENT\s*\n|ADVOCATE FOR THE CLAIMANT|ADVOCATE FOR THE PETITIONER|SERVED THROUGH COUNSEL)/i.test(content);
+
+  if (formalInstrumentHeader && formalLegalRecitals) return true;
+  if (formalLegalRecitals && !hasConversationalPreamble) return true;
+  return false;
+}
+
+export function parseLegalDocument(content: string, userPrompt?: string, selectedRole?: string): { 
+  isLegalDoc: boolean; 
+  isDraft: boolean; 
+  title: string; 
+  cleanContent: string; 
+} {
+  if (!content) return { isLegalDoc: false, isDraft: false, title: '', cleanContent: '' };
+  let cleanContent = content;
   const formMatch = content.match(/```json\n([\s\S]*?)\n```/);
   if (formMatch) {
     try {
       const parsed = JSON.parse(formMatch[1]);
       if (parsed.type === 'dynamic_form') {
-        textContent = content.replace(formMatch[0], '').trim();
+        cleanContent = content.replace(formMatch[0], '').trim();
       }
     } catch(e) {}
   }
+
+  // Look for header title like # LEGAL NOTICE or **LEGAL NOTICE**
+  const titleMatch = cleanContent.match(/^(?:#+|\*\*|###)\s*(.+?)(?:\*\*|$)/m);
+  let title = titleMatch ? titleMatch[1].replace(/[*#]/g, '').trim() : '';
   
-  if (textContent.length > 150) return true;
-  if (/^#+\s/.test(textContent.trim())) return true;
-  if (/(?:\*\*|#)\s*(?:AGREEMENT|AFFIDAVIT|NOTICE|DEED|CONTRACT|POWER OF ATTORNEY|CERTIFICATE|MEMORANDUM|PETITION|APPLICATION)/i.test(textContent)) return true;
-  return false;
+  if (!title || title.length < 5) {
+    if (/notice/i.test(cleanContent)) title = 'Legal Demand Notice';
+    else if (/agreement/i.test(cleanContent)) title = 'Legal Agreement Draft';
+    else if (/affidavit/i.test(cleanContent)) title = 'Legal Affidavit Draft';
+    else if (/contract/i.test(cleanContent)) title = 'Commercial Contract Draft';
+    else title = 'Drafted Legal Instrument';
+  }
+
+  // Document Studio ONLY triggers when user is explicitly drafting or when output is an enacted legal draft
+  const isDraft = isExplicitDraftingRequest(userPrompt, selectedRole) || isEnactedLegalDraft(cleanContent);
+  const isLegalDoc = isDraft;
+
+  return { isLegalDoc, isDraft, title, cleanContent };
+}
+
+const isDocumentContent = (content: string) => {
+  return parseLegalDocument(content).isLegalDoc;
 };
 
 export function Dashboard({ 
@@ -79,6 +132,110 @@ export function Dashboard({
   const chatRole = 'general';
   const geminiModel = 'auto';
   
+  // Document Studio & Citation Drawer State
+  const [activeStudioDoc, setActiveStudioDoc] = useState<DocumentStudioItem | null>(null);
+  const [isStudioOpen, setIsStudioOpen] = useState(false);
+  const [activeCitation, setActiveCitation] = useState<CitationData | null>(null);
+  const [isCitationDrawerOpen, setIsCitationDrawerOpen] = useState(false);
+  const [splitRatio, setSplitRatio] = useState<number>(50); // percentage for chat pane
+  const [isResizing, setIsResizing] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // ChatGPT-style 2-way talking & audio speech
+  const [speakingIdx, setSpeakingIdx] = useState<number | null>(null);
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+
+  const handleSpeak = (text: string, idx: number) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (speakingIdx === idx) {
+      window.speechSynthesis.cancel();
+      setSpeakingIdx(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    // Clean markdown symbols for natural voice articulation
+    const clean = text
+      .replace(/```[\s\S]*?```/g, '')
+      .replace(/[*#_`\[\]]/g, '')
+      .trim();
+    const utterance = new SpeechSynthesisUtterance(clean);
+    const voices = window.speechSynthesis.getVoices();
+    const preferredVoice = voices.find(v => v.lang.includes('IN') || v.lang.includes('en-GB') || v.lang.includes('en-US')) || voices[0];
+    if (preferredVoice) utterance.voice = preferredVoice;
+    utterance.rate = 1.05;
+    utterance.onend = () => setSpeakingIdx(null);
+    utterance.onerror = () => setSpeakingIdx(null);
+    setSpeakingIdx(idx);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const handleCopyMessage = (text: string, idx: number) => {
+    navigator.clipboard.writeText(text);
+    setCopiedIdx(idx);
+    setTimeout(() => setCopiedIdx(null), 2000);
+  };
+
+  const getFollowUpSuggestions = (content: string): string[] => {
+    const c = content.toLowerCase();
+    if (c.includes('138') || c.includes('cheque') || c.includes('dishonor') || c.includes('negotiable')) {
+      return [
+        "Draft the 15-Day Demand Notice for Cheque Dishonour",
+        "Calculate the 30-day limitation deadline under Section 142",
+        "What are the interim compensation rules under Section 143A?"
+      ];
+    }
+    if (c.includes('bns') || c.includes('ipc') || c.includes('criminal') || c.includes('fir')) {
+      return [
+        "What are the bail provisions under BNSS 2023?",
+        "How to file a zero-FIR under Section 173 BNSS?",
+        "Compare penalties under IPC vs BNS 2023"
+      ];
+    }
+    if (c.includes('agreement') || c.includes('contract') || c.includes('nda') || c.includes('lease')) {
+      return [
+        "Draft this complete agreement in Document Studio",
+        "Add an Indian Arbitration & Dispute Resolution clause",
+        "What is the applicable stamp duty and registration requirement?"
+      ];
+    }
+    if (c.includes('divorce') || c.includes('maintenance') || c.includes('marriage')) {
+      return [
+        "What are the grounds for mutual consent divorce under Sec 13B?",
+        "How is maintenance calculated under Section 125 / BNS?",
+        "Draft a mutual settlement agreement outline"
+      ];
+    }
+    return [
+      "Draft a formal Legal Notice for this scenario",
+      "What are the key court precedents from Supreme Court?",
+      "What is the statutory limitation period under Limitation Act 1963?"
+    ];
+  };
+
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!isResizing || !containerRef.current) return;
+      const rect = containerRef.current.getBoundingClientRect();
+      const newRatio = ((e.clientX - rect.left) / rect.width) * 100;
+      if (newRatio >= 30 && newRatio <= 70) {
+        setSplitRatio(newRatio);
+      }
+    };
+
+    const handleMouseUp = () => {
+      setIsResizing(false);
+    };
+
+    if (isResizing) {
+      window.addEventListener('mousemove', handleMouseMove);
+      window.addEventListener('mouseup', handleMouseUp);
+    }
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [isResizing]);
+
   const [isRecording, setIsRecording] = useState(false);
   const [knowledgeSuggestions, setKnowledgeSuggestions] = useState<{concepts: string[], precedents: string[], templates: string[]}>({concepts: [], precedents: [], templates: []});
   
@@ -120,6 +277,7 @@ export function Dashboard({
     const recognition = new SpeechRecognition();
     recognition.continuous = true;
     recognition.interimResults = true;
+    recognition.lang = 'en-IN'; // Optimized for Indian English & Hinglish accents
 
     recognition.onstart = () => console.log("[MIC] started");
     recognition.onresult = (event: any) => {
@@ -151,7 +309,7 @@ export function Dashboard({
     if (isVoiceMode) {
       stopVoiceMode();
     } else {
-      let initialContext = "";
+      let initialContext = "You are a bilingual voice assistant fluent in both English and Hinglish (Hindi-English mix). Address user respectfully as Sir. ";
       if (uploadedFiles && uploadedFiles.length > 0) {
         initialContext += "User uploaded documents: " + uploadedFiles.map(f => f.name).join(", ");
       }
@@ -246,7 +404,7 @@ export function Dashboard({
   }, [prompt]);
   const [isLoading, setIsLoading] = useState(false);
   useEffect(() => { isLoadingRef.current = isLoading; }, [isLoading]);
-  const [chatHistory, setChatHistory] = useState<{role: 'user' | 'model', content: string, citations?: {source: string, act: string, section: string, doc: string}[], model?: string, roleName?: string}[]>([]);
+  const [chatHistory, setChatHistory] = useState<{role: 'user' | 'model', content: string, citations?: CitationData[] | any[], model?: string, roleName?: string}[]>([]);
 
   useEffect(() => {
     if (chatHistory.length === 0 && user?.uid) {
@@ -383,9 +541,9 @@ export function Dashboard({
     setSelectedTags(prev => prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]);
   };
 
-  const getTagClass = (tag: string) => `flex items-center gap-2 text-[14px] font-semibold border px-4 py-2 rounded-full shadow-[0_1px_2px_rgb(0,0,0,0.03)] transition-colors cursor-pointer ${selectedTags.includes(tag) ? 'border-gray-800 dark:border-neutral-200 bg-gray-50 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100' : 'border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-gray-700 dark:text-neutral-300 hover:border-gray-300 dark:border-neutral-700'}`;
-  const getTagSuffix = (tag: string) => <span className="text-gray-400 dark:text-neutral-500 font-normal ml-1">{selectedTags.includes(tag) ? '✓' : '+'}</span>;
-  const getDropdownSourceClass = (tag: string, additionalClasses: string = "") => `w-full flex items-center px-3 py-2 rounded-lg transition-colors ${selectedTags.includes(tag) ? 'bg-gray-100 dark:bg-neutral-800/80 text-gray-900 dark:text-neutral-100 font-semibold' : 'hover:bg-gray-50 dark:bg-neutral-800 text-gray-800 dark:text-neutral-200 font-medium'} ${additionalClasses}`;
+  const getTagClass = (tag: string) => `flex items-center gap-1.5 text-[12px] font-medium border px-3 py-1.5 rounded-lg shadow-2xs transition-colors cursor-pointer ${selectedTags.includes(tag) ? 'border-neutral-900 dark:border-neutral-200 bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900' : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 hover:border-neutral-300 dark:hover:border-neutral-700 hover:text-neutral-900 dark:hover:text-neutral-200'}`;
+  const getTagSuffix = (tag: string) => <span className="opacity-60 text-[11px] font-mono ml-0.5">{selectedTags.includes(tag) ? '✓' : '+'}</span>;
+  const getDropdownSourceClass = (tag: string, additionalClasses: string = "") => `w-full flex items-center px-3 py-2 rounded-lg transition-colors ${selectedTags.includes(tag) ? 'bg-neutral-100 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 font-semibold' : 'hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-800 dark:text-neutral-200 font-medium'} ${additionalClasses}`;
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -405,7 +563,9 @@ export function Dashboard({
 
   const handleAskLegalAdvisories = async (overridePrompt?: string | React.MouseEvent | any) => {
     const isEvent = overridePrompt && typeof overridePrompt === 'object' && 'preventDefault' in overridePrompt;
-    const currentPromptText = typeof overridePrompt === 'string' ? overridePrompt : promptRef.current;
+    const currentPromptText = typeof overridePrompt === 'string' 
+      ? overridePrompt 
+      : (prompt && prompt.trim() ? prompt : promptRef.current);
     
     if ((!currentPromptText.trim() && uploadedFiles.length === 0) || isLoadingRef.current) return;
 
@@ -451,17 +611,39 @@ export function Dashboard({
       setPrompt("");
       setUploadedFiles([]);
 
-      const token = await auth.currentUser?.getIdToken();
+      // Get token with 1.5s timeout so Firebase never hangs the request
+      let token: string | undefined = undefined;
+      try {
+        if (auth.currentUser) {
+          token = await Promise.race([
+            auth.currentUser.getIdToken(),
+            new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 1500))
+          ]);
+        }
+      } catch (e) {
+        // Continue even if token retrieval fails
+      }
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 40000);
+
       const res = await fetch("/api/chat", {
         method: "POST",
+        signal: controller.signal,
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
           messages: [...chatHistory, userMessage],
           files: fileParts,
           role: chatRole,
-          model: geminiModel
+          model: 'gemini-3.1-flash-lite',
+          practiceSettings: {
+            jurisdiction: localStorage.getItem('legal_advisories_jurisdiction') || 'Supreme Court of India',
+            criminalRegime: localStorage.getItem('legal_advisories_criminal_regime') || 'concordance',
+            citationStyle: localStorage.getItem('legal_advisories_citation_style') || 'formal'
+          }
         })
       });
+      clearTimeout(timeoutId);
 
       let hId = currentHistoryId;
       if (!isIncognito) {
@@ -480,19 +662,25 @@ export function Dashboard({
 
       const data = await res.json();
       const aiContent = data.message?.content || data.reply || "Error parsing response.";
-      const modelUsed = data.message?.model || (geminiModel === 'auto' ? 'gemini-3.5-flash' : geminiModel);
-      const roleName = data.message?.roleName || 'Legal Advisor';
+      const modelUsed = data.message?.model || (geminiModel === 'auto' ? 'gemini-3.1-flash-lite' : geminiModel);
+      const roleName = data.message?.roleName || 'Legal Advisories Counsel';
       
-      let mockCitations;
-      if (aiContent.includes('Section') || aiContent.includes('Act') || aiContent.includes('Article') || aiContent.includes('law')) {
-        mockCitations = [
-          { source: 'Indian Kanoon', act: 'Negotiable Instruments Act, 1881', section: 'Section 138', doc: 'Dishonour of cheque' }
-        ];
+      // Automatic Legal Document detection for split-screen studio
+      // CRITICAL: Document Studio only auto-opens when drafting an instrument, not for everyday conversations
+      const parsedDoc = parseLegalDocument(aiContent, currentPrompt, chatRole);
+      if (parsedDoc.isDraft) {
+        setActiveStudioDoc({ title: parsedDoc.title, content: parsedDoc.cleanContent });
+        if (window.innerWidth >= 1024) {
+          setIsStudioOpen(true);
+        }
       }
+
+      // Structured Indian statutory citation extraction
+      const extractedCitations = extractCitationsFromContent(aiContent);
       const modelMsg = { 
         role: 'model' as const, 
         content: aiContent, 
-        citations: mockCitations,
+        citations: extractedCitations,
         model: modelUsed,
         roleName: roleName
       };
@@ -536,7 +724,12 @@ export function Dashboard({
 
   return (
     <div 
-      className={`flex flex-1 flex-col items-center pt-24 [@media(max-height:500px)]:pt-16 md:pt-16 px-4 md:px-8 max-w-[1000px] mx-auto h-full pb-6 w-full relative transition-colors ${
+      ref={containerRef}
+      className={`flex flex-1 ${
+        isStudioOpen && activeStudioDoc 
+          ? 'w-full h-full flex-col lg:flex-row overflow-hidden' 
+          : 'flex-col items-center max-w-[1020px] mx-auto h-full w-full overflow-hidden'
+      } relative transition-colors ${
         isDragging ? 'bg-blue-50/50 rounded-2xl ring-2 ring-blue-400 ring-inset' : ''
       }`}
       onDragEnter={handleDragEnter}
@@ -617,51 +810,44 @@ export function Dashboard({
         )}
       </AnimatePresence>
 
-      {/* Top Middle Segmented Switcher: 1 User / 2 For Lawyers */}
-      <div className="absolute top-4 sm:top-6 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-180px)]">
-        <div className="p-1 bg-gray-100/90 dark:bg-neutral-900/90 backdrop-blur-md border border-gray-200/80 dark:border-neutral-800 rounded-full shadow-sm flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => handleAudienceModeChange("user")}
-            className={`px-3.5 sm:px-4 py-1.5 rounded-full text-[12.5px] sm:text-[13px] font-medium transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-              audienceMode === "user"
-                ? "bg-white dark:bg-neutral-800 text-gray-900 dark:text-neutral-100 shadow-sm font-semibold"
-                : "text-gray-500 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-neutral-200"
-            }`}
-            title="User Mode"
-          >
-            <User className="w-3.5 h-3.5" />
-            <span>User</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleAudienceModeChange("lawyer")}
-            className={`px-3.5 sm:px-4 py-1.5 rounded-full text-[12.5px] sm:text-[13px] font-medium transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-              audienceMode === "lawyer"
-                ? "bg-white dark:bg-neutral-800 text-gray-900 dark:text-neutral-100 shadow-sm font-semibold"
-                : "text-gray-500 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-neutral-200"
-            }`}
-            title="For Lawyers Mode"
-          >
-            <Scale className="w-3.5 h-3.5" />
-            <span>For Lawyers</span>
-          </button>
-        </div>
-      </div>
+      {/* Left Pane: Advisory Chat Container */}
+      <div 
+        style={isStudioOpen && activeStudioDoc ? { width: `calc(${splitRatio}% - 4px)` } : undefined}
+        className={`flex flex-1 flex-col items-center h-full overflow-y-auto ${
+          isStudioOpen && activeStudioDoc 
+            ? 'px-4 lg:px-6 pt-20 md:pt-14 pb-6 min-w-0 w-full relative' 
+            : 'pt-24 [@media(max-height:500px)]:pt-16 md:pt-16 px-4 md:px-8 w-full pb-6 relative'
+        }`}
+      >
+        <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-40 flex items-center gap-2">
+          {activeStudioDoc && (
+            <button
+              onClick={() => setIsStudioOpen(!isStudioOpen)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all border shadow-sm cursor-pointer ${
+                isStudioOpen 
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm' 
+                  : 'bg-white dark:bg-neutral-900 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-900/60 hover:bg-blue-50 dark:hover:bg-blue-950/40'
+              }`}
+              title="Toggle Document Studio side-by-side viewer"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{isStudioOpen ? 'Studio Open' : 'Document Studio'}</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          )}
 
-      <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-50 flex items-center gap-2">
         <button
           id="dashboard-new-chat-btn"
           onClick={handleNewChat}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-medium transition-all border shadow-sm bg-white dark:bg-neutral-900 text-gray-700 dark:text-neutral-200 border-gray-200 dark:border-neutral-800 hover:bg-gray-50 dark:hover:bg-neutral-800 hover:border-gray-300 dark:hover:border-neutral-700 active:scale-95 cursor-pointer"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all border shadow-2xs bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-200 border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-800 hover:border-neutral-300 dark:hover:border-neutral-700 active:scale-95 cursor-pointer"
           title="Start a new chat (⌘N)"
         >
-          <Plus className="w-4 h-4 text-gray-600 dark:text-neutral-300" />
-          <span>New Chat</span>
+          <Plus className="w-4 h-4 text-neutral-600 dark:text-neutral-300" />
+          <span className="hidden sm:inline">New Chat</span>
         </button>
 
         {isIncognito && (
-          <span className="hidden sm:inline-flex items-center gap-1.5 text-[11.5px] font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/60 px-2.5 py-1 rounded-full">
+          <span className="hidden sm:inline-flex items-center gap-1.5 text-[11.5px] font-medium text-amber-700 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/60 px-2.5 py-1 rounded-lg">
             <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
             History paused
           </span>
@@ -689,10 +875,10 @@ ${msg.content}`).join('\n\n---\n\n')}
               if (onChatIdChange) onChatIdChange(null);
             }
           }}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-medium transition-all border shadow-sm cursor-pointer ${
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all border shadow-2xs cursor-pointer ${
             isIncognito 
               ? 'bg-neutral-900 dark:bg-neutral-800 text-white border-neutral-900 dark:border-neutral-700 shadow-md ring-2 ring-neutral-400/20' 
-              : 'bg-white dark:bg-neutral-900 text-gray-600 dark:text-neutral-400 border-gray-200 dark:border-neutral-800 hover:bg-gray-50 dark:hover:bg-neutral-800 hover:text-gray-900 dark:hover:text-neutral-100'
+              : 'bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-800 hover:text-neutral-900 dark:hover:text-neutral-100'
           }`}
           title={isIncognito ? "Incognito mode active. Chat history will not be saved." : "Switch to Incognito mode"}
         >
@@ -701,114 +887,231 @@ ${msg.content}`).join('\n\n---\n\n')}
         </button>
       </div>
 
-      {/* Title */}
+      {/* ChatGPT-style Clean Zero-State Greeting */}
       {chatHistory.length === 0 && (
-        <div className="flex flex-col items-center mt-2 sm:mt-6 md:mt-[5vh] mb-2 sm:mb-4 md:mb-6 gap-1 sm:gap-2">
-          <motion.h1 layoutId="page-title" className="text-[32px] sm:text-[40px] md:text-[48px] font-serif tracking-tight text-center w-full text-gray-900 dark:text-neutral-100">
+        <div className="flex-1 flex flex-col items-center justify-center -mt-8 sm:-mt-12 w-full max-w-[800px] text-center px-4 my-auto">
+          <div className="w-12 h-12 rounded-2xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 flex items-center justify-center font-serif text-2xl font-bold mb-4 shadow-sm select-none">
+            L
+          </div>
+          <h1 className="text-3xl sm:text-4xl md:text-5xl font-serif text-neutral-900 dark:text-neutral-100 tracking-tight font-normal mb-2.5">
             {getGreeting()}, {firstName}
-          </motion.h1>
-          <motion.p layoutId="page-description" className="text-[15px] sm:text-[17px] text-gray-500 dark:text-neutral-400 font-medium text-center max-w-lg">
-            {audienceMode === "lawyer"
-              ? "Professional workspace • Case law, statutes, research & matter management."
-              : "How can Legal Advisories assist you today?"}
-          </motion.p>
+          </h1>
+          <p className="text-sm sm:text-base text-neutral-500 dark:text-neutral-400 max-w-lg">
+            How can I assist your legal research, drafting, or advisory practice today?
+          </p>
         </div>
       )}
       
-      {/* Chat History */}
+      {/* ChatGPT-style Conversation Stream */}
       {chatHistory.length > 0 && (
-        <div className="w-full max-w-[800px] mb-8 space-y-6">
-          {chatHistory.map((msg, idx) => (
-            <div key={idx} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
-              <div className={`flex max-w-[85%] ${msg.role === "user" ? "flex-row-reverse" : "flex-row"} gap-4`}>
-                <div className={`w-8 h-8 flex items-center justify-center shrink-0 ${msg.role === "user" ? "bg-gray-100 dark:bg-neutral-800 text-gray-800 dark:text-neutral-200 rounded-xl" : "bg-black rounded-full"}`}>
-                  {msg.role === "user" ? (
-                    user?.photoURL ? (
-                      <img src={user.photoURL} alt="User" className="w-8 h-8 rounded-xl object-cover" referrerPolicy="no-referrer" />
-                    ) : (
-                      <span className="text-[14px] font-medium leading-none">
-                        {user?.displayName ? user.displayName.substring(0, 1).toUpperCase() : user?.email ? user.email.substring(0, 1).toUpperCase() : "U"}
-                      </span>
-                    )
-                  ) : (
-                    <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>
-                  )}
-                </div>
-                <div className={`p-4 rounded-2xl ${msg.role === "user" ? "bg-gray-100 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100" : "bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800/80 shadow-sm text-gray-800 dark:text-neutral-200"}`}>
-                  {msg.role === 'model' && msg.roleName && (
-                    <div className="flex items-center gap-2 mb-2 pb-2 border-b border-gray-100 dark:border-neutral-800 text-[11px] text-gray-400">
-                      <span className="font-semibold text-gray-700 dark:text-neutral-300">
-                        {msg.roleName || "Legal Advisor"}
-                      </span>
-                    </div>
-                  )}
-                  <div className="text-[15px] prose prose-gray max-w-none prose-p:leading-relaxed">
-                    {(() => {
-                      const formMatch = msg.content.match(/```json\n([\s\S]*?)\n```/);
-                      let formSchema = null;
-                      let textContent = msg.content;
-                      if (formMatch) {
-                        try {
-                          const parsed = JSON.parse(formMatch[1]);
-                          if (parsed.type === 'dynamic_form') {
-                            formSchema = parsed;
-                            textContent = msg.content.replace(formMatch[0], '');
-                          }
-                        } catch (e) {}
-                      }
-                      
-                      return (
-                        <div className="flex flex-col lg:flex-row gap-6 w-full">
-                          <div className="flex-1">
-                            <ReactMarkdown>{textContent}</ReactMarkdown>
-                          </div>
-                          {formSchema && (
-                            <div className="w-full lg:w-80 shrink-0">
-                              <DynamicForm 
-                                schema={formSchema} 
-                                disabled={idx !== chatHistory.length - 1}
-                                onSubmit={(data) => handleAskLegalAdvisories(data)} 
-                              />
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()}
+        <div className="w-full max-w-[800px] mb-8 space-y-7">
+          {chatHistory.map((msg, idx) => {
+            const docInfo = parseLegalDocument(msg.content);
+            const citations = (msg.citations && msg.citations.length > 0) 
+              ? msg.citations 
+              : extractCitationsFromContent(msg.content);
+
+            if (msg.role === 'user') {
+              return (
+                <div key={idx} className="flex justify-end w-full">
+                  <div className="max-w-[85%] sm:max-w-[75%] bg-neutral-100 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-3xl px-5 py-3.5 text-[15px] sm:text-[16px] leading-relaxed shadow-2xs break-words">
+                    <div className="whitespace-pre-wrap">{msg.content}</div>
                   </div>
-                  {msg.role === 'model' && (
-                    <div className="mt-3 pt-2 border-t border-gray-100 dark:border-neutral-800 flex justify-between items-center">
-                      <FeedbackButtons message={msg.content} />
-                      {isDocumentContent(msg.content) && (() => {
-    let textContent = msg.content;
-    const formMatch = msg.content.match(/```json\n([\s\S]*?)\n```/);
-    if (formMatch) {
-      try {
-        const parsed = JSON.parse(formMatch[1]);
-        if (parsed.type === 'dynamic_form') {
-          textContent = msg.content.replace(formMatch[0], '').trim();
-        }
-      } catch(e) {}
-    }
-    return <ExportMenu title="Generated Document" content={textContent} />;
-  })()}
+                </div>
+              );
+            }
+
+            // Model / Assistant Response (Seamless ChatGPT layout - no box card!)
+            return (
+              <div key={idx} className="w-full space-y-3 text-left">
+                {/* Header identity */}
+                <div className="flex items-center gap-2.5 text-xs text-neutral-500 dark:text-neutral-400 font-medium select-none">
+                  <div className="w-6 h-6 rounded-full bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 flex items-center justify-center font-serif font-bold text-[12px] shadow-xs">
+                    L
+                  </div>
+                  <span className="font-semibold text-neutral-800 dark:text-neutral-200">Legal Advisories</span>
+                  <span className="text-neutral-300 dark:text-neutral-600">·</span>
+                  <span className="text-neutral-500 dark:text-neutral-400 capitalize">{chatRole} Counsel</span>
+                </div>
+
+                {/* Drafted Legal Instrument Banner (if detected) */}
+                {docInfo.isLegalDoc && (
+                  <div className="flex items-center justify-between p-3.5 bg-neutral-50 dark:bg-neutral-800/60 rounded-2xl border border-neutral-200 dark:border-neutral-700/80 shadow-2xs">
+                    <div className="flex items-center gap-3 min-w-0 pr-2">
+                      <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 border border-blue-100 dark:border-blue-900/50">
+                        <FileText className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-semibold text-neutral-900 dark:text-neutral-100 truncate">
+                          {docInfo.title}
+                        </div>
+                        <div className="text-[11.5px] font-mono text-neutral-400 dark:text-neutral-500">
+                          Drafted instrument · Ready for side-by-side editing & export
+                        </div>
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveStudioDoc({ title: docInfo.title, content: docInfo.cleanContent });
+                        setIsStudioOpen(true);
+                      }}
+                      className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
+                    >
+                      <span>Open in Studio</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {/* Markdown text body */}
+                <div className="text-[15px] sm:text-[16px] prose prose-neutral max-w-none prose-p:leading-relaxed dark:prose-invert">
+                  {(() => {
+                    const formMatch = msg.content.match(/```json\n([\s\S]*?)\n```/);
+                    let formSchema = null;
+                    let textContent = msg.content;
+                    if (formMatch) {
+                      try {
+                        const parsed = JSON.parse(formMatch[1]);
+                        if (parsed.type === 'dynamic_form') {
+                          formSchema = parsed;
+                          textContent = msg.content.replace(formMatch[0], '');
+                        }
+                      } catch (e) {}
+                    }
+                    
+                    return (
+                      <div className="flex flex-col lg:flex-row gap-6 w-full">
+                        <div className="flex-1">
+                          <ReactMarkdown>{textContent}</ReactMarkdown>
+                        </div>
+                        {formSchema && (
+                          <div className="w-full lg:w-80 shrink-0">
+                            <DynamicForm 
+                              schema={formSchema} 
+                              disabled={idx !== chatHistory.length - 1}
+                              onSubmit={(data) => handleAskLegalAdvisories(data)} 
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                {/* Interactive Statutory Citations */}
+                {citations && citations.length > 0 && (
+                  <div className="pt-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {citations.map((c: any, cIdx: number) => (
+                        <button
+                          key={cIdx}
+                          type="button"
+                          onClick={() => {
+                            setActiveCitation(c);
+                            setIsCitationDrawerOpen(true);
+                          }}
+                          className="inline-flex items-center gap-2 px-2.5 py-1 text-[12px] font-medium bg-neutral-100 dark:bg-neutral-800/80 hover:bg-neutral-200 dark:hover:bg-neutral-700 border border-neutral-200/80 dark:border-neutral-700/80 rounded-lg text-neutral-700 dark:text-neutral-300 transition-colors cursor-pointer group shadow-2xs"
+                          title={`Inspect ${c.section} details`}
+                        >
+                          <span className="font-semibold text-blue-600 dark:text-blue-400">{c.section}</span>
+                          <span className="text-neutral-300 dark:text-neutral-600">·</span>
+                          <span className="truncate max-w-[170px] text-neutral-600 dark:text-neutral-400">{c.act}</span>
+                          <ArrowUpRight className="w-3 h-3 text-neutral-400 group-hover:text-neutral-700 dark:group-hover:text-neutral-200 transition-transform group-hover:translate-x-0.5" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* ChatGPT-style Action Toolbar (Copy, Read Aloud / Talk, Feedback, Studio View) */}
+                <div className="flex items-center justify-between pt-2 border-t border-neutral-100 dark:border-neutral-800/70 text-neutral-400">
+                  <div className="flex items-center gap-1">
+                    {/* Copy button */}
+                    <button
+                      onClick={() => handleCopyMessage(msg.content, idx)}
+                      className="p-1.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors cursor-pointer"
+                      title={copiedIdx === idx ? "Copied!" : "Copy message"}
+                    >
+                      {copiedIdx === idx ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                    </button>
+
+                    {/* Read Aloud / Talk button (2-Way Talking) */}
+                    <button
+                      onClick={() => handleSpeak(msg.content, idx)}
+                      className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                        speakingIdx === idx 
+                          ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 animate-pulse' 
+                          : 'hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100'
+                      }`}
+                      title={speakingIdx === idx ? "Stop speaking" : "Listen (Read Aloud)"}
+                    >
+                      {speakingIdx === idx ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                    </button>
+
+                    {/* Thumbs up / down feedback */}
+                    <FeedbackButtons message={msg.content} />
+
+                    {/* Studio View button */}
+                    {docInfo.isLegalDoc && (
+                      <button
+                        onClick={() => {
+                          setActiveStudioDoc({ title: docInfo.title, content: docInfo.cleanContent });
+                          setIsStudioOpen(true);
+                        }}
+                        className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <span>Studio View</span>
+                        <ArrowUpRight className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+
+                  {docInfo.isLegalDoc && (
+                    <ExportMenu title={docInfo.title} content={docInfo.cleanContent} />
                   )}
                 </div>
+
+                {/* 2-Way Conversational Follow-up Chips (Only on the latest assistant message) */}
+                {idx === chatHistory.length - 1 && (
+                  <div className="pt-3 space-y-1.5">
+                    <div className="text-[11px] font-semibold text-neutral-400 dark:text-neutral-500 uppercase tracking-wider">
+                      Suggested Next Steps
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {getFollowUpSuggestions(msg.content).map((suggestion, sIdx) => (
+                        <button
+                          key={sIdx}
+                          onClick={() => handleAskLegalAdvisories(suggestion)}
+                          className="text-xs px-3 py-1.5 rounded-full border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 hover:border-blue-500 dark:hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-all text-neutral-700 dark:text-neutral-300 shadow-2xs hover:shadow-xs cursor-pointer text-left"
+                        >
+                          💬 {suggestion}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
-            <div ref={messagesEndRef} />
+            );
+          })}
+
+          <div ref={messagesEndRef} />
+
+          {/* ChatGPT-style Loading State */}
           {isLoading && (
-            <div className="flex justify-start">
-              <div className="flex max-w-[85%] flex-row gap-4">
-                <div className="w-8 h-8 flex items-center justify-center shrink-0 bg-black rounded-full">
-                  <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>
+            <div className="w-full space-y-3 text-left">
+              <div className="flex items-center gap-2.5 text-xs text-neutral-500 dark:text-neutral-400 font-medium select-none">
+                <div className="w-6 h-6 rounded-full bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 flex items-center justify-center font-serif font-bold text-[12px] shadow-xs">
+                  L
                 </div>
-                <div className="p-4 rounded-2xl bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800/80 shadow-sm text-gray-800 dark:text-neutral-200 flex items-center gap-1.5">
-                  <div className="w-2 h-2 bg-gray-300 dark:bg-neutral-600 rounded-full animate-bounce"></div>
-                  <div className="w-2 h-2 bg-gray-300 dark:bg-neutral-600 rounded-full animate-bounce" style={{ animationDelay: "0.2s" }}></div>
-                  <div className="w-2 h-2 bg-gray-300 dark:bg-neutral-600 rounded-full animate-bounce" style={{ animationDelay: "0.4s" }}></div>
-                </div>
+                <span className="font-semibold text-neutral-800 dark:text-neutral-200">Legal Advisories</span>
+                <span className="text-neutral-300 dark:text-neutral-600">·</span>
+                <span className="text-neutral-500 dark:text-neutral-400">Thinking...</span>
+              </div>
+              <div className="flex items-center gap-1.5 py-1">
+                <div className="w-2.5 h-2.5 bg-neutral-400 dark:bg-neutral-500 rounded-full animate-bounce"></div>
+                <div className="w-2.5 h-2.5 bg-neutral-400 dark:bg-neutral-500 rounded-full animate-bounce" style={{ animationDelay: "0.2s" }}></div>
+                <div className="w-2.5 h-2.5 bg-neutral-400 dark:bg-neutral-500 rounded-full animate-bounce" style={{ animationDelay: "0.4s" }}></div>
               </div>
             </div>
           )}
@@ -1013,50 +1316,50 @@ ${msg.content}`).join('\n\n---\n\n')}
         {/* Knowledge Graph Suggestions */}
         {chatHistory.length === 0 && (knowledgeSuggestions.templates?.length > 0 || knowledgeSuggestions.precedents?.length > 0) && (
           <div className="hidden sm:flex flex-col items-center justify-center mt-4 w-full">
-            <p className="text-xs font-semibold text-gray-500 dark:text-neutral-500 uppercase tracking-wider mb-2">Smart Suggestions based on your history</p>
+            <p className="text-[11px] font-mono uppercase tracking-wider text-neutral-400 dark:text-neutral-500 mb-2">Relevant Instruments & Precedents</p>
             <div className="flex flex-wrap items-center justify-center gap-2">
               {knowledgeSuggestions.templates?.slice(0, 3).map(template => (
-                 <button key={template} onClick={() => setPrompt(`Draft a ${template}`)} className="px-3 py-1.5 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 text-[12px] font-medium rounded-full border border-indigo-100 dark:border-indigo-800/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors">
+                 <button key={template} onClick={() => setPrompt(`Draft a ${template}`)} className="px-3 py-1.5 bg-neutral-50 dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 text-[12px] font-medium rounded-lg border border-neutral-200 dark:border-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors shadow-2xs">
                     📄 {template}
                  </button>
               ))}
               {knowledgeSuggestions.precedents?.slice(0, 3).map(prec => (
-                 <button key={prec} onClick={() => setPrompt(`What is the relevance of ${prec}?`)} className="px-3 py-1.5 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 text-[12px] font-medium rounded-full border border-emerald-100 dark:border-emerald-800/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors">
+                 <button key={prec} onClick={() => setPrompt(`What is the relevance of ${prec}?`)} className="px-3 py-1.5 bg-neutral-50 dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 text-[12px] font-medium rounded-lg border border-neutral-200 dark:border-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors shadow-2xs">
                     ⚖️ {prec}
                  </button>
               ))}
             </div>
           </div>
         )}
-        {/* Selected Sources Pills */}
+        {/* Selected Sources Segmented Controls */}
         {chatHistory.length === 0 && (
           <>
-            <div className="hidden sm:flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 mt-4 sm:mt-6 text-[11px] sm:text-[12px]">
+            <div className="hidden sm:flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 mt-4 sm:mt-5 text-[11px] sm:text-[12px]">
               <button type="button" onClick={(e) => { e.preventDefault(); toggleTag('iManage'); }} className={getTagClass('iManage')}>
-                <div className="w-4 h-4 bg-blue-600 rounded-full flex items-center justify-center text-[9px] text-white font-bold">m</div>
+                <div className="w-3.5 h-3.5 bg-blue-600 rounded-sm flex items-center justify-center text-[9px] text-white font-bold">m</div>
                 iManage {getTagSuffix('iManage')}
               </button>
               <button type="button" onClick={(e) => { e.preventDefault(); toggleTag('Legal Advisories'); }} className={getTagClass('Legal Advisories')}>
-                <div className="w-4 h-4 bg-red-600 rounded-full flex items-center justify-center"><div className="w-1.5 h-1.5 bg-white dark:bg-neutral-900 rounded-full"></div></div>
+                <div className="w-3.5 h-3.5 bg-red-600 rounded-sm flex items-center justify-center"><div className="w-1.5 h-1.5 bg-white dark:bg-neutral-900 rounded-full"></div></div>
                 Legal Advisories {getTagSuffix('Legal Advisories')}
               </button>
               <button type="button" onClick={(e) => { e.preventDefault(); toggleTag('Web search'); }} className={getTagClass('Web search')}>
-                <Globe className="w-4 h-4 text-blue-500" />
+                <Globe className="w-3.5 h-3.5 text-blue-500" />
                 Web search {getTagSuffix('Web search')}
               </button>
               <button type="button" onClick={(e) => { e.preventDefault(); toggleTag('EDGAR'); }} className={getTagClass('EDGAR')}>
-                <Building2 className="w-4 h-4 text-gray-500 dark:text-neutral-400" />
+                <Building2 className="w-3.5 h-3.5 text-gray-500 dark:text-neutral-400" />
                 EDGAR {getTagSuffix('EDGAR')}
               </button>
               {selectedTags.filter(t => t.startsWith('Vault project:')).map(t => (
                 <button key={t} onClick={() => toggleTag(t)} className={getTagClass(t)}>
-                  <Folder className="w-4 h-4 text-gray-500 dark:text-neutral-400" />
+                  <Folder className="w-3.5 h-3.5 text-gray-500 dark:text-neutral-400" />
                   {t.replace('Vault project: ', '')} {getTagSuffix(t)}
                 </button>
               ))}
               {selectedTags.filter(t => t.startsWith('Knowledge base:')).map(t => (
                 <button key={t} onClick={() => toggleTag(t)} className={getTagClass(t)}>
-                  <FileText className="w-4 h-4 text-gray-500 dark:text-neutral-400" />
+                  <FileText className="w-3.5 h-3.5 text-gray-500 dark:text-neutral-400" />
                   {t.replace('Knowledge base: ', '')} {getTagSuffix(t)}
                 </button>
               ))}
@@ -1135,6 +1438,47 @@ ${msg.content}`).join('\n\n---\n\n')}
           </div>
         )}
       </div>
+      {/* End of Left Pane (Advisory Chat Container) */}
+      </div>
+
+      {/* Draggable Split Resizer (Desktop) */}
+      {isStudioOpen && activeStudioDoc && (
+        <div 
+          onMouseDown={(e) => { e.preventDefault(); setIsResizing(true); }}
+          className={`hidden lg:flex w-2 hover:w-2 active:w-2 bg-neutral-200/70 dark:bg-neutral-800/80 hover:bg-blue-500 active:bg-blue-600 cursor-col-resize items-center justify-center transition-colors relative z-30 select-none group shrink-0 ${isResizing ? 'bg-blue-600' : ''}`}
+          title="Drag to resize Document Studio split"
+        >
+          <div className="w-0.5 h-8 rounded-full bg-neutral-400 dark:bg-neutral-600 group-hover:bg-white" />
+        </div>
+      )}
+
+      {/* Right Pane: Document Studio Panel (Split-Screen) */}
+      {isStudioOpen && activeStudioDoc && (
+        <div 
+          style={{ width: `calc(${100 - splitRatio}% - 4px)` }}
+          className="fixed inset-0 z-40 lg:relative lg:inset-auto w-full h-full shrink-0 border-t lg:border-t-0 lg:border-l border-neutral-200 dark:border-neutral-800 shadow-2xl overflow-hidden"
+        >
+          <DocumentStudioPanel
+            document={activeStudioDoc}
+            isOpen={isStudioOpen}
+            onClose={() => setIsStudioOpen(false)}
+            onUpdateContent={(newContent) => {
+              setActiveStudioDoc(prev => prev ? { ...prev, content: newContent } : null);
+            }}
+          />
+        </div>
+      )}
+
+      {/* Statutory Citation Inspector Drawer */}
+      <CitationInspectorDrawer
+        isOpen={isCitationDrawerOpen}
+        citation={activeCitation}
+        onClose={() => setIsCitationDrawerOpen(false)}
+        onAskFollowUp={(query) => {
+          setPrompt(query);
+          textareaRef.current?.focus();
+        }}
+      />
 
         {/* Voice Mode Overlay */}
         <AnimatePresence>
@@ -1161,13 +1505,17 @@ ${msg.content}`).join('\n\n---\n\n')}
                    >
                      Voice Assistant
                    </motion.h2>
+                   <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                     <span>English &amp; Hinglish (हिंदी / English)</span>
+                   </div>
                    <motion.p 
                      initial={{ opacity: 0, y: 10 }}
                      animate={{ opacity: 1, y: 0 }}
                      transition={{ delay: 0.2 }}
                      className="text-lg text-gray-500 dark:text-neutral-400 font-medium"
                    >
-                     {voiceState === 'listening' ? 'Listening...' :
+                     {voiceState === 'listening' ? 'Listening... Speak in English or Hinglish' :
                       voiceState === 'speaking' ? 'Speaking...' :
                       voiceState === 'error' ? 'An error occurred' : 'Tap to speak'}
                    </motion.p>

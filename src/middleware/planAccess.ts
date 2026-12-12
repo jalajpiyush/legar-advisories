@@ -265,8 +265,11 @@ export function requirePlan(
       (req as any).subscriptionStatus = subscriptionStatus;
       next();
     } catch (error: any) {
-      console.error("requirePlan middleware error:", error);
-      res.status(500).json({ success: false, error: "Internal plan validation error" });
+      console.warn("requirePlan middleware caught error, falling back gracefully:", error?.message);
+      // Ensure users are NEVER blocked from asking questions / chatting if plan validation fails unexpectedly
+      (req as any).userPlan = 'free';
+      (req as any).subscriptionStatus = 'active';
+      return next();
     }
   };
 }

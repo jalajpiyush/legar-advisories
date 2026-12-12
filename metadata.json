@@ -1,6 +1,6 @@
 {
   "name": "Legal Advisories",
-  "description": "AI-powered legal platform for legal professionals: contract analysis, case law research, automated drafting, and compliance intelligence.",
+  "description": "Legal Advisories provides AI-powered legal research, legal document analysis and access to Indian laws and legal information.",
   "requestFramePermissions": [
     "microphone"
   ],

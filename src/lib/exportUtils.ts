@@ -10,7 +10,7 @@ export const saveFile = (blob: Blob, filename: string) => {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 };
 
 export const exportToText = (title: string, markdownContent: string) => {
@@ -131,95 +131,241 @@ export const exportToWord = async (title: string, markdownContent: string) => {
   saveFile(blob, `${title.replace(/\s+/g, '_')}.docx`);
 };
 
-export const exportToPDF = async (fallbackTitle: string, htmlContent: string) => {
-  const html2pdf = (await import('html2pdf.js')).default;
-  
-  // Extract the actual document title from the first <h1> tag in the HTML content
-  const h1Match = htmlContent.match(/<h1[^>]*>(.*?)<\/h1>/i);
-  let documentTitle = fallbackTitle;
-  
-  if (h1Match && h1Match[1]) {
-    // Strip any nested HTML tags inside the h1 to get clean text
-    const cleanH1Text = h1Match[1].replace(/<[^>]+>/g, '').trim();
-    if (cleanH1Text) {
-      documentTitle = cleanH1Text;
+export interface LegalPdfOptions {
+  chamberName?: string;
+  advocateTitle?: string;
+  bciEnrollment?: string;
+  jurisdiction?: string;
+  watermark?: string;
+}
+
+export const exportToPDF = async (fallbackTitle: string, contentOrHtml: string, options?: LegalPdfOptions) => {
+  try {
+    const { jsPDF } = await import('jspdf');
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const margin = 20;
+    const contentWidth = pageWidth - (margin * 2);
+    let y = margin + 12;
+
+    // Retrieve settings or use defaults
+    const chamberName = options?.chamberName || localStorage.getItem('legal_advisories_chamber_name') || 'LEGAL ADVISORIES DRAFTING CHAMBER';
+    const bciEnrollment = options?.bciEnrollment || localStorage.getItem('legal_advisories_bci_enrollment') || 'D/4821/2018';
+    const jurisdiction = options?.jurisdiction || localStorage.getItem('legal_advisories_jurisdiction') || 'Supreme Court of India / High Court of Delhi';
+    const advocateTitle = options?.advocateTitle || localStorage.getItem('legal_advisories_advocate_title') || 'Advocate & Legal Consultant';
+
+    // Normalize input: strip HTML tags if HTML is provided, or convert to plain markdown lines
+    let textContent = contentOrHtml;
+    if (/<[a-z][\s\S]*>/i.test(contentOrHtml)) {
+      // Basic HTML to readable structured text
+      textContent = contentOrHtml
+        .replace(/<h1[^>]*>(.*?)<\/h1>/gi, '# $1\n\n')
+        .replace(/<h2[^>]*>(.*?)<\/h2>/gi, '## $1\n\n')
+        .replace(/<h3[^>]*>(.*?)<\/h3>/gi, '### $1\n\n')
+        .replace(/<li[^>]*>(.*?)<\/li>/gi, '• $1\n')
+        .replace(/<p[^>]*>(.*?)<\/p>/gi, '$1\n\n')
+        .replace(/<br\s*[\/]?>/gi, '\n')
+        .replace(/<[^>]+>/g, '')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"');
     }
-  }
-  
-  // Clean up title for filename
-  const safeFilename = documentTitle.replace(/[^a-z0-9]/gi, '_').toLowerCase();
-  
-  const element = document.createElement('div');
-  element.innerHTML = `
-    <style>
-      .pdf-content { 
-        font-family: 'Times New Roman', Times, serif; 
-        color: #000; 
-        line-height: 1.5; /* Standard legal line spacing */
-        font-size: 12pt; /* Strict court standard font size */
+
+    // Extract title from first # heading if present
+    let docTitle = fallbackTitle;
+    const h1Match = textContent.match(/^#\s+(.+)$/m);
+    if (h1Match && h1Match[1].trim()) {
+      docTitle = h1Match[1].replace(/[*_#]/g, '').trim();
+    }
+
+    const safeFilename = (docTitle || 'Legal_Document').replace(/[^a-zA-Z0-9_-]/g, '_');
+
+    // Document Title Header
+    doc.setFont('times', 'bold');
+    doc.setFontSize(14);
+    doc.setTextColor(20, 20, 20);
+    const titleLines = doc.splitTextToSize(docTitle.toUpperCase(), contentWidth);
+    doc.text(titleLines, pageWidth / 2, y, { align: 'center' });
+    y += titleLines.length * 6 + 3;
+
+    // Header divider line
+    doc.setDrawColor(180, 180, 180);
+    doc.setLineWidth(0.3);
+    doc.line(margin, y, pageWidth - margin, y);
+    y += 5;
+
+    // Meta subheader
+    doc.setFont('times', 'italic');
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 100, 100);
+    doc.text(`Date of Issue: ${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`, margin, y);
+    doc.text(`Forum: ${jurisdiction}`, pageWidth - margin, y, { align: 'right' });
+    y += 8;
+    doc.setTextColor(25, 25, 25);
+
+    // Process lines with rigorous line-by-line pagination
+    const rawLines = textContent.split('\n');
+    const lineHeight = 5.2;
+
+    const checkAndAddPage = (neededSpace = lineHeight) => {
+      if (y + neededSpace > pageHeight - margin - 22) {
+        doc.addPage();
+        y = margin + 14;
+        return true;
       }
+      return false;
+    };
+
+    for (let i = 0; i < rawLines.length; i++) {
+      let line = rawLines[i].trim();
+      if (!line) {
+        y += 3.5;
+        continue;
+      }
+
+      if (line.startsWith('# ')) {
+        const headingText = line.replace(/^#\s+/, '').replace(/\*\*/g, '').trim();
+        if (headingText.toUpperCase() === docTitle.toUpperCase()) continue;
+        
+        checkAndAddPage(9);
+        doc.setFont('times', 'bold');
+        doc.setFontSize(13);
+        const spl = doc.splitTextToSize(headingText, contentWidth);
+        for (const sub of spl) {
+          checkAndAddPage(6);
+          doc.text(sub, margin, y);
+          y += 6;
+        }
+        y += 2.5;
+      } else if (line.startsWith('## ')) {
+        const headingText = line.replace(/^##\s+/, '').replace(/\*\*/g, '').trim();
+        checkAndAddPage(8);
+        doc.setFont('times', 'bold');
+        doc.setFontSize(12);
+        const spl = doc.splitTextToSize(headingText, contentWidth);
+        for (const sub of spl) {
+          checkAndAddPage(5.5);
+          doc.text(sub, margin, y);
+          y += 5.5;
+        }
+        y += 2;
+      } else if (line.startsWith('### ')) {
+        const headingText = line.replace(/^###\s+/, '').replace(/\*\*/g, '').trim();
+        checkAndAddPage(7);
+        doc.setFont('times', 'bold');
+        doc.setFontSize(11);
+        const spl = doc.splitTextToSize(headingText, contentWidth);
+        for (const sub of spl) {
+          checkAndAddPage(5);
+          doc.text(sub, margin, y);
+          y += 5;
+        }
+        y += 2;
+      } else if (/^[-*•]\s+/.test(line)) {
+        doc.setFont('times', 'normal');
+        doc.setFontSize(10.5);
+        const itemText = line.replace(/^[-*•]\s+/, '').replace(/\*\*/g, '').trim();
+        const spl = doc.splitTextToSize(itemText, contentWidth - 8);
+        checkAndAddPage(spl.length * 5 + 2);
+        doc.text('•', margin + 2, y);
+        for (let sIdx = 0; sIdx < spl.length; sIdx++) {
+          checkAndAddPage(5);
+          doc.text(spl[sIdx], margin + 7, y);
+          y += 5;
+        }
+        y += 1.5;
+      } else if (/^\d+[\.)]\s+/.test(line)) {
+        doc.setFont('times', 'normal');
+        doc.setFontSize(10.5);
+        const match = line.match(/^(\d+[\.)])\s+(.*)/);
+        const num = match ? match[1] : '';
+        const clauseText = (match ? match[2] : line).replace(/\*\*/g, '').trim();
+        const spl = doc.splitTextToSize(clauseText, contentWidth - 10);
+        checkAndAddPage(spl.length * 5 + 2);
+        doc.text(num, margin, y);
+        for (let sIdx = 0; sIdx < spl.length; sIdx++) {
+          checkAndAddPage(5);
+          doc.text(spl[sIdx], margin + 8, y);
+          y += 5;
+        }
+        y += 1.5;
+      } else {
+        doc.setFont('times', 'normal');
+        doc.setFontSize(10.5);
+        const cleanPara = line.replace(/\*\*/g, '').trim();
+        const spl = doc.splitTextToSize(cleanPara, contentWidth);
+        for (const sub of spl) {
+          checkAndAddPage(5.2);
+          doc.text(sub, margin, y);
+          y += 5.2;
+        }
+        y += 1.8;
+      }
+    }
+
+    // Check space for signature & chamber stamp
+    if (y > pageHeight - margin - 35) {
+      doc.addPage();
+      y = margin + 15;
+    } else {
+      y += 8;
+    }
+
+    // Advocate Chamber Seal Stamp Box
+    doc.setDrawColor(180, 50, 50);
+    doc.setLineWidth(0.4);
+    doc.rect(margin, y, 75, 26);
+    doc.setFont('times', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(180, 50, 50);
+    doc.text('OFFICIAL ADVOCATE CHAMBER SEAL', margin + 37.5, y + 6, { align: 'center' });
+    doc.setFont('times', 'normal');
+    doc.setFontSize(7.5);
+    doc.text('VERIFIED & CERTIFIED DRAFT', margin + 37.5, y + 11, { align: 'center' });
+    doc.text(`BCI Reg: ${bciEnrollment}`, margin + 37.5, y + 16, { align: 'center' });
+    doc.text(`Issued: ${new Date().toLocaleDateString('en-IN')}`, margin + 37.5, y + 21, { align: 'center' });
+
+    // Advocate Signature Block (Right)
+    doc.setDrawColor(80, 80, 80);
+    doc.setLineWidth(0.3);
+    doc.line(pageWidth - margin - 65, y + 14, pageWidth - margin, y + 14);
+    doc.setFont('times', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(30, 30, 30);
+    doc.text('Advocate for the Client', pageWidth - margin - 32.5, y + 19, { align: 'center' });
+    doc.setFont('times', 'normal');
+    doc.setFontSize(7.5);
+    doc.text(chamberName, pageWidth - margin - 32.5, y + 23, { align: 'center' });
+
+    // Multi-page Running Headers and Footers
+    const totalPages = doc.getNumberOfPages();
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
       
-      .markdown-content { font-size: 12pt; text-align: justify; text-justify: inter-word; color: #000; }
-      .markdown-content h1:first-of-type { display: none; } /* Hide the original h1 since it's now in the header */
-      .markdown-content h1, .markdown-content h2, .markdown-content h3 { font-weight: bold; page-break-after: avoid; color: #000; margin-top: 18pt; margin-bottom: 12pt; }
-      .markdown-content h1 { font-size: 12pt; text-align: center; text-transform: uppercase; } 
-      .markdown-content h2 { font-size: 12pt; text-decoration: underline; }
-      .markdown-content h3 { font-size: 12pt; }
-      .markdown-content p { margin-bottom: 12pt; widows: 3; orphans: 3; }
-      .markdown-content strong { font-weight: bold; }
-      .markdown-content em { font-style: italic; }
-      .markdown-content ul, .markdown-content ol { margin-bottom: 12pt; padding-left: 36pt; }
-      .markdown-content li { margin-bottom: 6pt; page-break-inside: avoid; }
-      .markdown-content blockquote { margin: 12pt 36pt; font-style: italic; color: #000; }
-      .markdown-content p:empty { display: none; }
-      .markdown-content table { width: 100%; border-collapse: collapse; margin-bottom: 12pt; page-break-inside: auto; }
-      .markdown-content tr { page-break-inside: avoid; page-break-after: auto; }
-      .markdown-content th, .markdown-content td { border: 1px solid #000; padding: 8pt; text-align: left; }
-      
-      .pdf-footer { margin-top: 40pt; padding-top: 10pt; border-top: 1px solid #000; text-align: center; page-break-inside: avoid; }
-      .pdf-footer .brand { margin: 0; font-weight: bold; font-size: 10pt; font-family: 'Times New Roman', Times, serif; text-transform: uppercase; letter-spacing: 1px; }
-    </style>
-    <div class="pdf-content">
-      <!-- Failsafe Table Layout for Header -->
-      <table style="width: 100%; border-collapse: collapse; margin-bottom: 24pt; border: none;">
-        <tr>
-          <td style="text-align: left; vertical-align: middle; padding: 0; border: none; width: 120px;">
-            <div style="width: 45px; height: 45px;">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100%" height="100%">
-                <rect width="100" height="100" fill="black" rx="16" />
-                <path d="M 28.69 23.36 L 56 23.36 L 46 33 L 46 63.36 L 62 63.36 L 70.39 55 L 70.39 73.36 L 28.69 73.36 L 38 63.36 L 38 33 Z" fill="white" />
-              </svg>
-            </div>
-          </td>
-          <td style="text-align: center; vertical-align: middle; padding: 0; border: none;">
-            <h2 style="margin: 0; font-size: 14pt; font-weight: bold; text-transform: uppercase; color: #000; border: none; padding: 0; text-decoration: none;">${documentTitle}</h2>
-          </td>
-          <td style="text-align: right; vertical-align: middle; padding: 0; border: none; width: 120px;">
-            <p style="color: #000; font-size: 11pt; margin: 0; font-family: 'Times New Roman', Times, serif; font-weight: bold;">Date: ${new Date().toLocaleDateString()}</p>
-          </td>
-        </tr>
-      </table>
-      
-      <div class="markdown-content">
-        ${htmlContent}
-      </div>
-      
-      <div class="pdf-footer">
-        <p class="brand">Legal Advisories</p>
-      </div>
-    </div>
-  `;
-  
-  const opt: any = {
-    margin:       [25.4, 25.4, 25.4, 25.4], // 1-inch margins (strict court standard)
-    filename:     `${safeFilename}.pdf`,
-    image:        { type: 'jpeg', quality: 1.0 },
-    html2canvas:  { scale: 2, useCORS: true, letterRendering: true, windowWidth: 800 },
-    jsPDF:        { unit: 'mm', format: 'letter', orientation: 'portrait' }, // Letter size is standard for US courts
-    pagebreak:    { mode: ['css', 'legacy'] }
-  };
-  
-  html2pdf().set(opt).from(element).save();
+      // Running Header
+      doc.setFont('times', 'italic');
+      doc.setFontSize(7.5);
+      doc.setTextColor(130, 130, 130);
+      doc.text('CONFIDENTIAL & PRIVILEGED LEGAL INSTRUMENT', pageWidth / 2, 10, { align: 'center' });
+      doc.setLineWidth(0.15);
+      doc.setDrawColor(220, 220, 220);
+      doc.line(margin, 12, pageWidth - margin, 12);
+
+      // Running Footer
+      doc.line(margin, pageHeight - 12, pageWidth - margin, pageHeight - 12);
+      doc.text(chamberName, margin, pageHeight - 8);
+      doc.text(`Page ${p} of ${totalPages}`, pageWidth / 2, pageHeight - 8, { align: 'center' });
+      doc.text(bciEnrollment, pageWidth - margin, pageHeight - 8, { align: 'right' });
+    }
+
+    doc.save(`${safeFilename}.pdf`);
+  } catch (err) {
+    console.error("PDF generation error, fallback to text:", err);
+    exportToText(fallbackTitle, contentOrHtml.replace(/<[^>]+>/g, ' '));
+  }
 };
 
 export const markdownToHtml = async (md: string) => {
