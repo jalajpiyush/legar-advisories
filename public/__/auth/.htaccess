@@ -1,0 +1,4 @@
+# Firebase Auth helper pages are extensionless HTML files.
+<FilesMatch "^(handler|iframe|links)$">
+  ForceType text/html
+</FilesMatch>

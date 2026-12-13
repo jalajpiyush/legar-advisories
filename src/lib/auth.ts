@@ -17,7 +17,22 @@ import { getAnalytics, isSupported } from 'firebase/analytics';
 
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+// iOS Safari (and other browsers that partition third-party storage) break
+// Firebase popup/redirect sign-in when authDomain is a different site
+// (legal-advisories.firebaseapp.com) than the app: the auth handler loses its
+// saved state ("missing initial state"). The Firebase sign-in helper files
+// are self-hosted under /__/auth/ on this site (public/__/auth), so on the
+// Hostinger domain we point authDomain at the app's own hostname to keep the
+// whole flow same-site. Other hosts (localhost/dev) keep the default config.
+const isHostingerDomain =
+  typeof window !== 'undefined' &&
+  window.location.hostname.endsWith('.hostingersite.com');
+
+const app = initializeApp(
+  isHostingerDomain
+    ? { ...firebaseConfig, authDomain: window.location.hostname }
+    : firebaseConfig
+);
 export let analytics: any = null;
 if (typeof window !== 'undefined') {
   isSupported().then((supported) => {
@@ -43,9 +58,13 @@ export const googleSignIn = async () => {
     const result = await signInWithPopup(auth, provider);
     return result.user;
   } catch (error: any) {
-    if (error?.code === 'auth/popup-closed-by-user') {
-      console.log('Sign in cancelled by user.');
-      alert('Login cancelled or blocked. Since you are in a preview environment, popups may be blocked. Please OPEN THE APP IN A NEW TAB (using the arrow icon in the top right of the preview) to log in successfully.');
+    if (
+      error?.code === 'auth/popup-closed-by-user' ||
+      error?.code === 'auth/popup-blocked' ||
+      error?.code === 'auth/cancelled-popup-request'
+    ) {
+      console.log('Sign in cancelled or popup blocked.');
+      alert('Google login window band ho gaya ya browser ne block kar diya. Dobara try karein, ya neeche email aur password se login karein.');
       return null;
     }
     if (error?.code === 'auth/unauthorized-domain') {

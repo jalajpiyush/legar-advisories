@@ -31,8 +31,12 @@ export function AuthModal({ isOpen, onClose }: AuthModalProps) {
     try {
       setLoading(true);
       setError('');
-      await googleSignIn();
-      onClose();
+      const user = await googleSignIn();
+      if (user) {
+        onClose();
+      } else {
+        setLoading(false);
+      }
     } catch (err: any) {
       setError(err?.message || 'Failed to sign in with Google');
       setLoading(false);
