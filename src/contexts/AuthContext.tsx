@@ -17,15 +17,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // Never keep the whole app blank waiting on auth/Firestore: if the
+    // auth callback has not fired within a few seconds, show the app anyway.
+    const loadingFallback = setTimeout(() => setLoading(false), 4000);
+
     // onAuthStateChanged automatically triggers for BOTH Email and Google logins
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
-      
+      // Unblock rendering immediately. The Firestore profile sync below
+      // runs in the background; gating the UI on it caused a permanent
+      // white screen after Google login when the write was slow/hung.
+      setLoading(false);
+
       if (!user) {
-        setLoading(false);
         return;
       }
 
+      void (async () => {
       try {
         const userRef = doc(db, 'users', user.uid);
         
@@ -86,11 +94,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (error) {
         console.error("Unhandled error during Auth synchronization:", error);
       }
-      
-      setLoading(false);
+      })();
     });
 
-    return () => unsubscribe();
+    return () => {
+      clearTimeout(loadingFallback);
+      unsubscribe();
+    };
   }, []);
 
   return (
