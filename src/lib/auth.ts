@@ -24,13 +24,16 @@ import firebaseConfig from '../../firebase-applet-config.json';
 // are self-hosted under /__/auth/ on this site (public/__/auth), so on the
 // Hostinger domain we point authDomain at the app's own hostname to keep the
 // whole flow same-site. Other hosts (localhost/dev) keep the default config.
-const isHostingerDomain =
-  typeof window !== 'undefined' &&
-  window.location.hostname.endsWith('.hostingersite.com');
+const SAME_SITE_AUTH_HOST_SUFFIXES = ['.hostingersite.com', '.pages.dev'];
+const SAME_SITE_AUTH_HOSTS = ['legaladvisories.in', 'www.legaladvisories.in'];
+const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+const isSameSiteAuthDomain =
+  SAME_SITE_AUTH_HOSTS.includes(hostname) ||
+  SAME_SITE_AUTH_HOST_SUFFIXES.some((suffix) => hostname.endsWith(suffix));
 
 const app = initializeApp(
-  isHostingerDomain
-    ? { ...firebaseConfig, authDomain: window.location.hostname }
+  isSameSiteAuthDomain
+    ? { ...firebaseConfig, authDomain: hostname }
     : firebaseConfig
 );
 export let analytics: any = null;
