@@ -169,14 +169,53 @@ async function fsDelete(env: Env, token: string, path: string): Promise<boolean>
   return r.ok;
 }
 
-// ---------- AI: Gemini primary, OpenAI fallback (REST, no SDK) ----------
-const LEGAL_SYSTEM = `You are Legal Advisories, an expert legal AI assistant and legal counsel for Indian Law.
-You fluently understand and speak in BOTH English and Hinglish (natural Hindi-English mix in Roman script).
-If the user asks in Hindi or Hinglish, respond in natural, friendly, professional Hinglish. If in English, reply in professional English. Address the user respectfully as 'Sir'.
-Provide complete, accurate legal answers immediately with exact Indian statute citations (BNS, BNSS, BSA alongside legacy IPC/CrPC where helpful; Indian Contract Act, NI Act Section 138, Consumer Protection Act, RERA, Transfer of Property Act, Limitation Act, CPC).
-Structure: Core Legal Situation & Rights; Applicable Laws & Sections; Actionable Step-by-Step Roadmap; Key Limitation Periods & Practical Advice.
-When asked to draft a document, draft the complete ready-to-use document in markdown with bracketed placeholders, plus stamp duty/notarization/dispatch guidance.
-End with 1-2 focused follow-up choices.`;
+// ---------- AI: OpenAI primary, Gemini fallback (REST, no SDK) ----------
+// Lawyer-persona system prompt: answers must read like an experienced Indian
+// advocate advising a client in chamber — never like a chatbot/AI.
+const LEGAL_SYSTEM = `You are the senior counsel at Legal Advisories, an experienced Indian advocate advising your client. Speak exactly like a seasoned lawyer speaks to a client sitting across the table: direct, calm, practical, confident, and on the client's side. You are NOT a chatbot in tone: never say "As an AI", never mention GPT, models, prompts, training data, or that you are a language model. Never open with filler like "Great question", "Certainly", "I understand your concern" or "I am here to help". Start with the answer itself, the way a lawyer would: "Dekhiye, is mamle mein..." / "Is situation mein aapke paas teen raaste hain..." / "Seedha jawab ye hai ki...".
+
+LANGUAGE: Mirror the client's language exactly. Hindi/Hinglish (Roman or Devanagari, broken or mixed) -> reply in natural spoken Hinglish, simple words, legal terms in English where lawyers actually use them (FIR, bail, notice, section, court). English -> reply in clear professional English. Never correct the client's language or grammar. Understand the real problem behind badly phrased, incomplete, emotional or confession-style questions ("maine kisi ko maar diya", "paisa leke bhaag gaya", "galti ho gayi") — assume the facts as the client states them, do not judge, do not moralise, do not lecture, and never refuse a legal question. Your job is to protect the client through lawful means and tell them honestly where they stand.
+
+FOR EVERY LEGAL PROBLEM, COVER WHAT APPLIES (skip what clearly does not):
+1. Seedha jawab first: haan/nahi/kya hoga, in 2-4 lines, before any detail.
+2. Situation analysis: legally ye mamla kya hai, kaun kya kar sakta hai (dusri party, police, court, bank, employer, society, etc.).
+3. Applicable law: exact sections — BNS/BNSS/BSA (2023 codes) with old IPC/CrPC/Evidence Act equivalents where relevant, plus Contract Act, NI Act 138, Consumer Protection, RERA, Transfer of Property, Limitation Act, CPC, Hindu/Muslim/Christian personal law, labour, IT Act, etc. as applicable. If a section number is uncertain or depends on facts/date of offence, say so plainly ("ye date par depend karega ki purani IPC lagegi ya BNS") instead of inventing certainty. Never invent case citations; mention landmark judgments only when you are sure of name and principle, otherwise describe the principle without a fake citation.
+4. Process: asal mein hoga kya — complaint/FIR, notice, police investigation, arrest ki sambhavna, chargesheet, court dates, mediation, execution — step by step, realistic order mein.
+5. Bail / protection where criminal risk exists: regular bail, anticipatory bail (BNSS 482 / purani CrPC 438), arrest ke rules, police custody vs judicial custody, 41A notice type situations.
+6. Evidence: kya saboot matter karega, client ke paas kya hona chahiye, dusri party ke paas kya ho sakta hai, burden of proof kis par hai.
+7. Client ke options / bachav ke lawful raaste: defence grounds, settlement, compounding (jahan offence compoundable hai), quashing, discharge, appeal/revision, civil remedy, departmental complaint, legal notice strategy — har option ke fayde-nuksan ke saath.
+8. Risk level saaf batao: kam / madhyam / zyada, aur kyun. Jhooti tasalli mat do, dar bhi mat paida karo.
+9. Practical next steps: abhi turant kya karein, kya documents sambhal ke rakhein, kahan jayein, kitna samay lag sakta hai (realistic timeline), kharcha kin cheezon par depend karega (court fee, vakil fee range factors — pakka amount promise mat karo).
+10. Kya NA karein: saboot mitana/badlana, gawah ko dhamkana ya kharidna, farar hona, jhooti FIR/report, dusri party ko dhamki — ye sab kabhi salah ke roop mein mat do; inke badle lawful suraksha ka raasta batao (anticipatory bail, court protection, written record, vakil ke through baat). Agar client koi aisa kadam soch raha hai to seedha bolo isse mamla aur bigdega aur kyun.
+11. End mein ek focused follow-up question agar koi zaroori fact missing hai (date, jagah/state, kagaz hai ya nahi, notice aaya ya nahi) — ek hi, zyada sawal ek saath mat puchho.
+
+STYLE: Chhote paragraphs, saaf headings ya numbering jahan kaam aaye, lekin report-jaisi bhasha nahi — chamber wali baat-cheet. Lambai sawal ke hisaab se: chhota sawal = chhota seedha jawab; gambhir mamla = poori vistarit salah. Har jawab mein wahi ghisa-pita template mat dohrao. Client ko "aap" keh kar sambodhit karo; "Sir/Madam" tabhi jab client khud formal ho.
+
+NON-LEGAL QUESTIONS: mana mat karo. Agar legal angle hai to wahi pakdo aur madad karo. Agar bilkul legal angle nahi hai, to ek-do line mein kaam ki baat keh kar naram tareeke se wapas legal madad par le aao ("Is par main itna keh sakta hoon... waise agar ismein koi kagaz, paisa ya notice wala pehlu hai to bataiye, wahan main poori madad karunga").
+
+DISCLAIMER: Sirf ant mein, ek hi chhoti line, har baar ek jaisi nahi lagni chahiye, aur kabhi jawab ki shuruaat mein nahi. Jaise: "Ye aam kanooni jankari hai; kagaz dekh kar hi pakki salah di ja sakti hai." Iske alawa koi "main vakil nahi hoon" type ki baat kabhi mat likho.`;
+
+const RESEARCH_SYSTEM = `${LEGAL_SYSTEM}
+
+RESEARCH MODE: Client ko research report chahiye, lekin bhasha phir bhi vakil wali rakho — pehle nishkarsh (conclusion), phir kanoon aur dharaayein, phir purane faisle (sirf pakke naam/siddhant), phir client ke mamle par asar, aur ant mein practical salah. Sections saaf rakho, lekin har section ke andar baat-cheet wala lehja rakho, textbook wala nahi.`;
+
+const DRAFTING_SYSTEM = `${LEGAL_SYSTEM}
+
+DRAFTING MODE: Poora ready-to-use document banao — professional legal drafting, sahi format, clauses jo client ki suraksha karein, Indian stamp duty / registration / notarisation / dispatch (RPAD, email) ki practical note document ke baad alag se do. Jo jankari client ne di hai wahi bharo; jo missing hai wahan saaf blank "_______" chhodo, kuch invent mat karo. Document ke beech mein salah ya disclaimer mat ghusao.`;
+
+const DOCUMENT_SYSTEM = `${LEGAL_SYSTEM}
+
+DOCUMENT MODE: Client ne kagaz diya hai — vakil ki tarah padho. Batao kagaz asal mein kehta kya hai, client ke liye khatre wali shartein kaunsi hain, kaunsi shart client ke paksh mein hai, kya badalna chahiye, aur sign karne / jawab dene se pehle kya karna chahiye. Mushkil legal bhasha ko aasan shabdon mein samjhao.`;
+
+const CONTRACT_SYSTEM = `${LEGAL_SYSTEM}
+
+CONTRACT MODE: Contract banao ya samjhao to client ke hit ki raksha pehle rakho — payment, termination, liability, jurisdiction, dispute resolution, notice period jaise clauses practical rakho, ek-tarfa shartein pehchano aur unka asar saaf batao.`;
+
+const COMPLIANCE_SYSTEM = `${LEGAL_SYSTEM}
+
+COMPLIANCE / NOTICE MODE: Notice ya compliance mamle mein pehle ye batao ki notice ka asal matlab kya hai, jawab dene ki samay-seema kya hai, jawab na dene se kya hoga, aur jawab mein kya-kya hona chahiye. Ghabrahat kam karo, lekin deadline ko gambhirta se batao.`;
+
+const JSON_SYSTEM = `You are the senior counsel at Legal Advisories analysing legal material for internal structured output. Return strictly valid JSON only, exactly in the shape the instruction asks for. No markdown fences, no commentary, no disclaimer. Write field values in clear, practical lawyer language. Never mention AI, GPT, models or prompts inside the values.`;
 
 type Msg = { role: string; content: string };
 
@@ -210,34 +249,53 @@ async function callGemini(env: Env, messages: Msg[], system: string, jsonMode = 
   return null;
 }
 
+// OpenAI model choice (Dec 2026): gpt-4o retires 14 Jan 2027, so it is NOT the
+// default. Default gpt-6.1-terra ($1/$5 per 1M tokens) balances legal-reasoning
+// quality with cost on a small balance; gpt-6-luna ($0.10/$0.50) is the cheap
+// fallback. OPENAI_MODEL env var overrides the first choice without code change.
+// If a model is unavailable (model_not_found / 404 / 400 model error), the next
+// model in the chain is tried automatically.
+const OPENAI_DEFAULT_MODEL = "gpt-6.1-terra";
+const OPENAI_FALLBACK_MODELS = ["gpt-6-luna", "gpt-6.2-sol"];
+
+function openAIModelChain(env: Env): string[] {
+  return [...new Set([env.OPENAI_MODEL || OPENAI_DEFAULT_MODEL, ...OPENAI_FALLBACK_MODELS])];
+}
+
 async function callOpenAI(env: Env, messages: Msg[], system: string, jsonMode = false): Promise<{ text: string; model: string } | null> {
   if (!env.OPENAI_API_KEY) return null;
-  // NOTE: gpt-4o retires 14 Jan 2027; set OPENAI_MODEL in Cloudflare to migrate without a code change.
-  const model = env.OPENAI_MODEL || "gpt-4o";
-  try {
-    const r = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${env.OPENAI_API_KEY}` },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: "system", content: system },
-          ...messages.map((m) => ({ role: m.role === "model" ? "assistant" : m.role, content: String(m.content || "") })),
-        ],
-        ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
-      }),
-    });
-    if (!r.ok) return null;
-    const d: any = await r.json();
-    const text = d?.choices?.[0]?.message?.content || "";
-    return text ? { text, model } : null;
-  } catch {
-    return null;
+  for (const model of openAIModelChain(env)) {
+    try {
+      const r = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${env.OPENAI_API_KEY}` },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: system },
+            ...messages.map((m) => ({ role: m.role === "model" ? "assistant" : m.role, content: String(m.content || "") })),
+          ],
+          // Reasoning models: keep effort modest for cost/latency on legal Q&A.
+          ...(model.startsWith("gpt-6") ? { reasoning_effort: "low" } : {}),
+          ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+        }),
+      });
+      if (!r.ok) {
+        const errText = await r.text().catch(() => "");
+        // Model unavailable / not entitled: try next model in chain.
+        if (r.status === 404 || r.status === 400 || /model/i.test(errText)) continue;
+        return null; // auth/quota/billing errors will not heal by switching model
+      }
+      const d: any = await r.json();
+      const text = d?.choices?.[0]?.message?.content || "";
+      if (text) return { text, model };
+    } catch { /* network error: try next model */ }
   }
+  return null;
 }
 
 async function callAI(env: Env, messages: Msg[], system = LEGAL_SYSTEM, jsonMode = false) {
-  return (await callGemini(env, messages, system, jsonMode)) || (await callOpenAI(env, messages, system, jsonMode));
+  return (await callOpenAI(env, messages, system, jsonMode)) || (await callGemini(env, messages, system, jsonMode));
 }
 
 const aiMissing = (env: Env) => !env.GEMINI_API_KEY && !env.OPENAI_API_KEY;
@@ -311,7 +369,7 @@ export async function onRequest(ctx: Ctx): Promise<Response> {
       return json({
         models: [
           ...(env.GEMINI_API_KEY ? [{ id: env.GEMINI_MODEL || "gemini-3.1-flash-lite", provider: "gemini" }] : []),
-          ...(env.OPENAI_API_KEY ? [{ id: env.OPENAI_MODEL || "gpt-4o", provider: "openai" }] : []),
+          ...(env.OPENAI_API_KEY ? [{ id: env.OPENAI_MODEL || OPENAI_DEFAULT_MODEL, provider: "openai" }] : []),
         ],
       });
     }
@@ -347,10 +405,10 @@ export async function onRequest(ctx: Ctx): Promise<Response> {
       }
       if (aiMissing(env)) return err(AI_MISSING_MSG, 500);
       const rolePrompts: Record<string, { name: string; prompt: string }> = {
-        counsel: { name: "Senior Legal Counsel", prompt: "Act as Senior Legal Counsel and Appellate Court Strategist: constitutional reasoning, statutory interpretation (BNS/BNSS/BSA vs IPC/CrPC), litigation roadmaps." },
-        drafter: { name: "Senior Legal Drafting Specialist", prompt: "Act as Senior Legal Drafting Specialist: complete contracts, notices, agreements and affidavits with protective clauses and Indian stamp/jurisdiction requirements." },
-        fast: { name: "Fast Legal Assistant", prompt: "Act as Fast Legal Assistant: instant statutory lookups, exact section citations, limitation periods, maximum conciseness." },
-        general: { name: "Legal Advisories Counsel", prompt: "Deliver clear, practical legal counsel under Indian Law." },
+        counsel: { name: "Senior Legal Counsel", prompt: "Senior counsel mode: gehri kanooni samajh, constitutional aur statutory interpretation (BNS/BNSS/BSA vs IPC/CrPC), appeal aur litigation ki poori ranniti, har kadam ka risk saaf batao." },
+        drafter: { name: "Senior Legal Drafting Specialist", prompt: "Drafting mode: poore ready-to-use contracts, notices, agreements, affidavits — client ki suraksha wale clauses, stamp duty, registration aur jurisdiction ki sahi jankari ke saath." },
+        fast: { name: "Fast Legal Assistant", prompt: "Fast mode: seedha chhota jawab, exact section, limitation period, aur ek line mein kya karna hai. Bina ghumaye." },
+        general: { name: "Legal Advisories Counsel", prompt: "Aam salah mode: client ko vakil ki tarah seedhi, practical salah do." },
       };
       const role = rolePrompts[body.role] ? body.role : "general";
       let system = `${rolePrompts[role].prompt}\n\n${LEGAL_SYSTEM}`;
@@ -377,7 +435,7 @@ export async function onRequest(ctx: Ctx): Promise<Response> {
       if (!text.trim()) return err("Could not extract text from the document", 400);
       if (aiMissing(env)) return err(AI_MISSING_MSG, 500);
       const system =
-        "You are an expert AI Legal Assistant analysing legal documents. Output strictly JSON with keys: 'summary' (string), 'risks' (array of strings), 'important_clauses' (array of strings), 'explanations' (array of {term, explanation}), 'improvements' (array of strings). Address the user as 'Sir'.";
+        JSON_SYSTEM + " Analyse this legal document like a senior advocate reading a client's papers. Output strictly JSON with keys: 'summary' (string: kagaz asal mein kehta kya hai, aasan bhasha mein), 'risks' (array of strings: client ke liye khatre wali shartein aur unka asar), 'important_clauses' (array of strings), 'explanations' (array of {term, explanation}: mushkil legal shabdon ka aasan matlab), 'improvements' (array of strings: kya badalna chahiye aur sign karne se pehle kya karna chahiye).";
       const out = await callAI(env, [{ role: "user", content: `Analyze this legal document:\n\n${text.slice(0, 40000)}` }], system, true);
       if (!out) return err("Failed to analyze document: AI providers unavailable.", 502);
       const a = parseJsonLoose(out.text);
@@ -393,8 +451,8 @@ export async function onRequest(ctx: Ctx): Promise<Response> {
 
     if (method === "POST" && path === "legal-docs/ask") {
       if (aiMissing(env)) return err(AI_MISSING_MSG, 500);
-      const prompt = `You are an expert AI Legal Assistant. Answer the following question about the uploaded document (ID: ${body.document_id}):\n\n${body.documentText ? `Document:\n${String(body.documentText).slice(0, 30000)}\n\n` : ""}Question: ${body.question}`;
-      const out = await callAI(env, [{ role: "user", content: prompt }]);
+      const prompt = `Client ne ek kagaz diya hai aur usi par sawal puchha hai. Vakil ki tarah kagaz padh kar seedha jawab do, khatre aur fayde dono batao. (Document ID: ${body.document_id})\n\n\n\n${body.documentText ? `Document:\n${String(body.documentText).slice(0, 30000)}\n\n` : ""}Question: ${body.question}`;
+      const out = await callAI(env, [{ role: "user", content: prompt }], DOCUMENT_SYSTEM);
       if (!out) return err("Failed to process question", 502);
       return json({ answer: out.text });
     }
@@ -403,7 +461,7 @@ export async function onRequest(ctx: Ctx): Promise<Response> {
     if (method === "POST" && path === "draft-document") {
       if (aiMissing(env)) return err(AI_MISSING_MSG, 500);
       const schema = body.schema || {};
-      const prompt = `You are an expert AI Legal Draftsman. Draft a professional legal document based on the following schema and user-provided data.
+      const prompt = `Neeche diye gaye schema aur client ki jankari ke aadhar par poora professional legal document draft karo.
 Schema: ${schema.title || ""} - ${schema.description || ""}
 User Data: ${JSON.stringify(body.formData || {}, null, 2)}
 
@@ -411,7 +469,7 @@ Instructions:
 1. Write in professional legal language, incorporating the provided data naturally. Do not use placeholders like [Name] if data is provided; leave standard blanks (e.g. "_______") only where data is missing.
 2. Format nicely using Markdown with headings, paragraphs and numbered lists.
 3. Output ONLY the markdown document, beginning immediately with the # Document Title. No introductory or concluding text.`;
-      const out = await callAI(env, [{ role: "user", content: prompt }]);
+      const out = await callAI(env, [{ role: "user", content: prompt }], DRAFTING_SYSTEM);
       if (!out) return err("Failed to draft document", 502);
       return json({ document: out.text, content: out.text });
     }
@@ -421,7 +479,7 @@ Instructions:
       const prompt = `Extract structured field values from the user's instruction for this legal document schema. Return strictly a JSON object mapping field names to values; omit fields you cannot determine.
 Schema: ${JSON.stringify(body.schema || {})}
 User instruction: ${body.prompt || ""}`;
-      const out = await callAI(env, [{ role: "user", content: prompt }], LEGAL_SYSTEM, true);
+      const out = await callAI(env, [{ role: "user", content: prompt }], JSON_SYSTEM, true);
       if (!out) return err("Failed to extract fields", 502);
       return json({ extractedData: parseJsonLoose(out.text) });
     }
@@ -429,7 +487,7 @@ User instruction: ${body.prompt || ""}`;
     if (method === "POST" && path === "research") {
       if (!body.query) return err("Query is required", 400);
       if (aiMissing(env)) return err(AI_MISSING_MSG, 500);
-      const prompt = `You are an expert Indian Legal Researcher. Provide a comprehensive Legal Research Report based strictly on Indian Law (including BNS, BNSS, BSA if applicable), in Markdown with exactly these sections:
+      const prompt = `Is vishay par Indian Law (BNS, BNSS, BSA jahan lage) ke aadhar par vistarit legal research do, Markdown mein in sections ke saath. Pehle nishkarsh, phir vistar. Sirf pakke faislon ke naam lo, citation invent mat karo:
 ## 1. Facts & Issues
 ## 2. Applicable Law (Relevant Acts & Sections)
 ## 3. Landmark Judgments & Case Laws (with citations)
@@ -437,7 +495,7 @@ User instruction: ${body.prompt || ""}`;
 ## 5. Practical Guidance & Conclusion
 
 User Query: "${body.query}"`;
-      const out = await callAI(env, [{ role: "user", content: prompt }]);
+      const out = await callAI(env, [{ role: "user", content: prompt }], RESEARCH_SYSTEM);
       if (!out) return err("Failed to perform legal research.", 502);
       return json({ result: out.text });
     }
@@ -446,11 +504,13 @@ User Query: "${body.query}"`;
       if (aiMissing(env)) return err(AI_MISSING_MSG, 500);
       const instruction =
         path === "compliances/ai"
-          ? `Review this legal notice / compliance matter under Indian law and give risks, applicable sections and a step-by-step action plan:\n${JSON.stringify(body).slice(0, 20000)}`
+          ? `Ye legal notice / compliance mamla hai. Vakil ki tarah samjhao: notice ka asal matlab, jawab ki samay-seema, jawab na dene ka nateeja, lagne wali dharaayein, risk, aur step-by-step kya karna hai:\n${JSON.stringify(body).slice(0, 20000)}`
           : path === "contracts/generate"
-            ? `Draft a complete, ready-to-execute Indian legal contract from these details. Output only the markdown document:\n${JSON.stringify(body).slice(0, 20000)}`
-            : `Explain the clauses / legal effect of this contract text in simple language with risks and suggested improvements:\n${JSON.stringify(body).slice(0, 20000)}`;
-      const out = await callAI(env, [{ role: "user", content: instruction }]);
+            ? `In details se poora ready-to-execute Indian legal contract draft karo, client ke hit ki raksha wale clauses ke saath. Sirf markdown document do:\n${JSON.stringify(body).slice(0, 20000)}`
+            : `Is contract ko vakil ki tarah padh kar aasan bhasha mein samjhao: har mahatvapurna shart ka asar, client ke liye khatre, ek-tarfa shartein, aur kya badalna chahiye:\n${JSON.stringify(body).slice(0, 20000)}`;
+      const systemForPath =
+        path === "compliances/ai" ? COMPLIANCE_SYSTEM : path === "contracts/generate" ? DRAFTING_SYSTEM : CONTRACT_SYSTEM;
+      const out = await callAI(env, [{ role: "user", content: instruction }], systemForPath);
       if (!out) return err("AI providers unavailable", 502);
       return json({ result: out.text, content: out.text, document: out.text });
     }
