@@ -19,6 +19,8 @@ interface Env {
   GEMINI_MODEL?: string;
   OPENAI_MODEL?: string;
   OPENAI_TTS_MODEL?: string;
+  OPENAI_VOICE_MODEL?: string;
+  OPENAI_TRANSCRIBE_MODEL?: string;
   FIREBASE_PROJECT_ID?: string;
   RAZORPAY_KEY_ID?: string;
   RAZORPAY_KEY_SECRET?: string;
@@ -357,7 +359,7 @@ const JSON_SYSTEM = `You are the senior counsel at Legal Advisories analysing le
 
 type Msg = { role: string; content: string };
 
-type AiOpts = { model?: string; temperature?: number | null; maxTokens?: number | null; extraInstruction?: string };
+type AiOpts = { model?: string; temperature?: number | null; maxTokens?: number | null; extraInstruction?: string; reasoningEffort?: string };
 async function callGemini(env: Env, messages: Msg[], system: string, jsonMode = false, opts: AiOpts = {}): Promise<{ text: string; model: string } | null> {
   if (!env.GEMINI_API_KEY) return null;
   const models = [env.GEMINI_MODEL || "gemini-3.1-flash-lite", "gemini-flash-latest"];
@@ -419,7 +421,7 @@ async function callOpenAI(env: Env, messages: Msg[], system: string, jsonMode = 
             ...messages.map((m) => ({ role: m.role === "model" ? "assistant" : m.role, content: String(m.content || "") })),
           ],
           // Reasoning models: keep effort modest for cost/latency on legal Q&A.
-          ...(model.startsWith("gpt-6") ? { reasoning_effort: "low" } : {}),
+          ...(model.startsWith("gpt-6") ? { reasoning_effort: opts.reasoningEffort || "low" } : {}),
           ...(opts.temperature !== null && opts.temperature !== undefined && !model.startsWith("gpt-6") ? { temperature: opts.temperature } : {}),
           ...(opts.maxTokens ? { max_completion_tokens: opts.maxTokens } : {}),
           ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
@@ -617,7 +619,14 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       if (body.practiceSettings?.jurisdiction) {
         system += `\n\nLEGAL PRACTICE & JURISDICTION CONTEXT:\n- Applicable Primary Forum: ${body.practiceSettings.jurisdiction}\n- Criminal Law Regime: ${body.practiceSettings.criminalRegime || "BNS 2023 with IPC Concordance"}\n- Citation Standard: ${body.practiceSettings.citationStyle || "Formal Law Journal"}`;
       }
-      const out = await callAI(env, messages, system, false, await aiOptsFromSettings(env, token));
+      // Voice mode: live test mein aam chat jawab 26 second le raha tha, voice
+      // mein itni der chup-chaap lagta hai. Voice ke liye chhota tez model,
+      // kam tokens, chhota system prompt.
+      const isVoice = body.voice === true;
+      const voiceSystem = "Aap Legal Advisories ke senior vakil hain. Client se phone par baat kar rahe hain. Jawab sirf 3-5 chhoti lines mein aasan Hinglish/Hindi mein dein, jaise vakil client se bolta hai. Markdown, bullet, heading bilkul nahi. Zaroori dhara/section, samay-seema aur agla kadam zaroor batayein. Kabhi AI/GPT/model ka zikr na karein. Galat kaam (saboot mitana, gawah ko dhamkana, farar hona) ki salah kabhi na dein; kanooni raasta batayein.";
+      const out = isVoice
+        ? await callAI(env, messages.slice(-6), voiceSystem, false, { model: env.OPENAI_VOICE_MODEL || "gpt-6-luna", maxTokens: 700, reasoningEffort: "minimal" })
+        : await callAI(env, messages, system, false, await aiOptsFromSettings(env, token));
       if (!out) return err("AI providers are unavailable right now. Please check the API keys / quota in the Cloudflare dashboard.", 502);
       if (user && token) {
         const today = new Date().toISOString().split("T")[0];
@@ -631,6 +640,43 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
         }).catch(() => false);
       }
       return json({ message: { content: out.text, model: out.model, role, roleName: rolePrompts[role].name } });
+    }
+
+    // ----- voice assistant transcription (mic recording -> text) -----
+    // Safari/iPhone par browser SpeechRecognition aksar kaam hi nahi karta,
+    // isliye frontend MediaRecorder se recording bhejta hai aur yahan OpenAI
+    // transcription se text banta hai. Login zaroori, key server par hi rehti hai.
+    if (method === "POST" && path === "transcribe") {
+      if (!user || !token) return err("Login karke voice assistant use karein.", 401);
+      if (!env.OPENAI_API_KEY) return err("Voice service abhi configured nahi hai.", 503);
+      const form = await req.formData().catch(() => null);
+      const file = form?.get("file") as File | null;
+      if (!file || !file.size) return err("Recording nahi mili. Phir boliye.", 400);
+      if (file.size > 10 * 1024 * 1024) return err("Recording bahut badi hai.", 413);
+      const models = [...new Set([env.OPENAI_TRANSCRIBE_MODEL || "gpt-4o-mini-transcribe", "whisper-1"])];
+      let lastStatus = 0;
+      for (const model of models) {
+        try {
+          const fd = new FormData();
+          fd.append("file", file, file.name || "voice.webm");
+          fd.append("model", model);
+          fd.append("prompt", "Indian client asking a legal question in Hinglish, Hindi or English. Words like dhara, cheque bounce, notice, vakil, court, FIR may appear.");
+          const r = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+            method: "POST",
+            headers: { authorization: `Bearer ${env.OPENAI_API_KEY}` },
+            body: fd,
+          });
+          lastStatus = r.status;
+          if (r.ok) {
+            const d: any = await r.json().catch(() => ({}));
+            return json({ text: String(d.text || "").trim(), model });
+          }
+          console.error("[TRANSCRIBE] openai", model, r.status);
+        } catch (e) {
+          console.error("[TRANSCRIBE] fetch failed", model, e);
+        }
+      }
+      return err(`Awaaz samajhne mein dikkat aa gayi (server ${lastStatus || "network"}). Phir boliye.`, 502);
     }
 
     // ----- voice assistant TTS (OpenAI audio; browser speechSynthesis Safari

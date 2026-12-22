@@ -240,7 +240,7 @@ export function Dashboard({
   const [knowledgeSuggestions, setKnowledgeSuggestions] = useState<{concepts: string[], precedents: string[], templates: string[]}>({concepts: [], precedents: [], templates: []});
   
   
-  const { isVoiceMode, voiceState, lastQuestion, lastAnswer, startVoiceMode, stopVoiceMode } = useLiveVoice();
+  const { isVoiceMode, voiceState, voiceStatus, lastQuestion, lastAnswer, startVoiceMode, stopVoiceMode } = useLiveVoice();
   
   const recognitionRef = useRef<any>(null);
   const isLoadingRef = useRef(false);
@@ -1515,9 +1515,9 @@ ${msg.content}`).join('\n\n---\n\n')}
                      transition={{ delay: 0.2 }}
                      className="text-lg text-gray-500 dark:text-neutral-400 font-medium"
                    >
-                     {voiceState === 'listening' ? 'Listening... Speak in English or Hinglish' :
+                     {voiceStatus || (voiceState === 'listening' ? 'Listening... Speak in English or Hinglish' :
                       voiceState === 'speaking' ? 'Speaking...' :
-                      voiceState === 'error' ? 'An error occurred' : 'Tap to speak'}
+                      voiceState === 'error' ? 'An error occurred' : 'Tap to speak')}
                    </motion.p>
                 </div>
 
