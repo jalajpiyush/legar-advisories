@@ -20,6 +20,11 @@ export interface PayUOrderResponse {
   phone: string;
   surl: string;
   furl: string;
+  udf1?: string;
+  udf2?: string;
+  udf3?: string;
+  udf4?: string;
+  udf5?: string;
   hash: string;
   action: string;
 }
@@ -83,6 +88,11 @@ export function redirectToPayU(payuData: PayUOrderResponse): void {
     "firstname",
     "email",
     "phone",
+    "udf1",
+    "udf2",
+    "udf3",
+    "udf4",
+    "udf5",
     "surl",
     "furl",
     "hash",
@@ -111,4 +121,26 @@ export function redirectToPayU(payuData: PayUOrderResponse): void {
 
   document.body.appendChild(form);
   form.submit();
+}
+
+/**
+ * PayU success ke baad backend callback hash-proof ke saath /pricing par
+ * bhejta hai (jab server-side activation na hua ho). Login ke baad ye
+ * proof backend ko do; backend hash dobara verify karke hi plan
+ * activate karta hai — sirf redirect par plan nahi milta.
+ */
+export async function activatePayUPlan(proof: Record<string, string>): Promise<any> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error("Pehle login karein.");
+  const token = await currentUser.getIdToken();
+  const response = await fetch("/api/payu/activate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ ...proof, status: "success" }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data?.success) {
+    throw new Error(data?.error || "Plan activate nahi ho paya. Support se sampark karein.");
+  }
+  return data;
 }

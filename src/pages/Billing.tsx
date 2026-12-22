@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { CreditCard, History, Zap, CheckCircle2, AlertCircle, Tag, Check, Shield, ArrowLeft } from "lucide-react";
 import { auth, db } from "../lib/auth";
 import { doc, collection, onSnapshot, getDoc } from "firebase/firestore";
-import { createPayUOrder, redirectToPayU } from "../services/payuService";
+import { createPayUOrder, redirectToPayU, activatePayUPlan } from "../services/payuService";
 import { AdminPortal } from "../components/AdminPortal";
 
 const DEFAULT_PLANS = [
@@ -82,8 +82,13 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
     const urlParams = new URLSearchParams(window.location.search);
     const status = urlParams.get('status');
     if (status === 'success') {
-      // Redirect akela payment confirm nahi karta; asli plan live
-      // subscription listener se aata hai — isliye shabdon mein saaf rakho.
+      // Redirect akela payment confirm nahi karta. Hash-proof aaya ho to
+      // login ke baad backend se verify karakar plan activate karte hain.
+      if (urlParams.get('payu') === '1' && urlParams.get('hash')) {
+        const proof: Record<string, string> = {};
+        urlParams.forEach((v, k) => { proof[k] = v; });
+        try { sessionStorage.setItem('payuProof', JSON.stringify(proof)); } catch {}
+      }
       setPaymentNotice({
         type: 'success',
         message: 'Payment gateway se wapas aa gaye. Plan confirm hote hi yahan update dikhega.'
@@ -101,6 +106,18 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
     let unsubscribeUserSnap: (() => void) | null = null;
 
     const unsubscribeAuth = auth.onAuthStateChanged((user) => {
+      if (user) {
+        // PayU hash-proof bacha ho to backend se plan activate karwao.
+        try {
+          const raw = sessionStorage.getItem('payuProof');
+          if (raw) {
+            sessionStorage.removeItem('payuProof');
+            activatePayUPlan(JSON.parse(raw))
+              .then(() => setPaymentNotice({ type: 'success', message: 'Payment confirm ho gaya, aapka plan activate ho gaya hai.' }))
+              .catch((e: any) => setPaymentNotice({ type: 'failed', message: e?.message || 'Plan activate nahi ho paya. Support se sampark karein.' }));
+          }
+        } catch {}
+      }
       if (!user) {
         setProfile(null);
         setHistory([]);

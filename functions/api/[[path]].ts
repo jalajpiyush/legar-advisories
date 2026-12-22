@@ -8,6 +8,9 @@
 //   FIREBASE_PROJECT_ID                       (optional, default legal-advisories)
 //   RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET
 //   PAYU_MERCHANT_KEY, PAYU_MERCHANT_SALT, PAYU_BASE_URL
+//   FIREBASE_SERVICE_ACCOUNT_JSON (optional; PayU callback se plan activate
+//     karne ke liye server-side Firestore write. Na ho to activation login ke
+//     baad /api/payu/activate se hota hai, jo sakht rules par ruk sakta hai.)
 //   RESEND_API_KEY, DEMO_EMAIL_TO, DEMO_EMAIL_FROM   (demo-request email)
 //   DEMO_WEBHOOK_URL                          (optional demo-request webhook)
 //   ADMIN_EMAILS                              (comma-separated admin emails; defaults below)
@@ -28,6 +31,7 @@ interface Env {
   PAYU_MERCHANT_KEY?: string;
   PAYU_MERCHANT_SALT?: string;
   PAYU_BASE_URL?: string;
+  FIREBASE_SERVICE_ACCOUNT_JSON?: string;
   RESEND_API_KEY?: string;
   DEMO_EMAIL_TO?: string;
   DEMO_EMAIL_FROM?: string;
@@ -633,6 +637,155 @@ async function hmacSha256Hex(secret: string, message: string): Promise<string> {
 async function sha512Hex(message: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-512", new TextEncoder().encode(message));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+
+// ---------- PayU: server-side amount + plan activation ----------
+// Amount hamesha admin plans collection se aata hai; client ka bheja amount
+// ignore hota hai. Plan/uid/cycle udf1-udf5 mein jate hain taaki callback
+// hash unhe bhi bandhe — callback par login nahi hota, hash hi suraksha hai.
+function payuNotConfigured(env: Env): Response | null {
+  if (!env.PAYU_MERCHANT_KEY || !env.PAYU_MERCHANT_SALT) {
+    return json({ success: false, paymentSetupIncomplete: true,
+      error: "Payment setup adhura hai: PAYU_MERCHANT_KEY aur PAYU_MERCHANT_SALT dono Cloudflare mein lagne chahiye. Setup poora hone tak checkout nahi khulega." }, 501);
+  }
+  return null;
+}
+async function findPlanDoc(env: Env, token: string | null, planIdRaw: string) {
+  const raw = String(planIdRaw || "").trim();
+  const cycle = /_yearly$/i.test(raw) || /year/i.test(raw) && /_/.test(raw) ? "yearly" : "monthly";
+  const baseId = raw.replace(/_(monthly|yearly)$/i, "");
+  let plans = token ? await fsList(env, token, "plans").catch(() => []) : [];
+  if (!plans.length) plans = await fsListPublic(env, "plans").catch(() => []);
+  const pool = plans.length ? plans : DEFAULT_PLANS;
+  const key = normalizePlanKey(baseId);
+  const doc = pool.find((x: any) => String(x.id || "").toLowerCase() === baseId.toLowerCase())
+    || pool.find((x: any) => (PLAN_ALIASES[key] || []).includes(String(x.id || "").toLowerCase()))
+    || null;
+  return { doc, cycle, baseId, key: doc ? normalizePlanKey(doc.id || doc.heading || baseId) : key };
+}
+async function couponDiscount(env: Env, token: string | null, codeRaw: any, basePrice: number, planId: string) {
+  const code = String(codeRaw || "").trim().toUpperCase();
+  if (!code) return { amount: basePrice, code: "" };
+  const byId = token ? await fsGet(env, token, `coupons/${code}`).catch(() => null)
+    : await fsGetPublic(env, `coupons/${code}`).catch(() => null);
+  const c: any = byId ? { id: code, ...byId } : null;
+  if (!c) return { error: "Coupon nahi mila. Coupon hata kar ya sahi code daal kar phir try karein." };
+  if (c.active === false || c.status === "inactive") return { error: "Ye coupon band hai." };
+  const expiry = c.expiry || c.expiryDate;
+  if (expiry && new Date(expiry).getTime() < Date.now()) return { error: "Ye coupon expire ho gaya hai." };
+  const used = Number(c.usedCount ?? c.usageCount) || 0;
+  if (c.usageLimit && used >= Number(c.usageLimit)) return { error: "Coupon ki usage limit poori ho gayi hai." };
+  if (c.minimumOrderAmount && basePrice < Number(c.minimumOrderAmount))
+    return { error: "Ye coupon is amount par lagu nahi hai." };
+  const applicable = c.applicablePlan || c.planId;
+  if (applicable && applicable !== "all" && !planId.toLowerCase().includes(String(applicable).toLowerCase()))
+    return { error: "Ye coupon is plan par lagu nahi hai." };
+  const value = Number(c.discountValue) || 0;
+  const amount = c.discountType === "fixed"
+    ? Math.max(0, basePrice - value)
+    : Math.floor(basePrice * (1 - value / 100));
+  return { amount, code };
+}
+async function expectedPayuAmount(env: Env, token: string | null, planIdRaw: string, couponCode: any) {
+  const { doc, cycle, baseId, key } = await findPlanDoc(env, token, planIdRaw);
+  if (!doc) return { error: "Plan nahi mila. Page refresh karke phir try karein." } as any;
+  const monthly = Number(doc.monthlyPrice) || 0;
+  const base = cycle === "yearly" ? (Number(doc.yearlyPrice) || monthly * 10) : monthly;
+  if (!base || base <= 0 || doc.isFree) return { error: "Is plan ke liye payment nahi lagta." } as any;
+  const disc: any = await couponDiscount(env, token, couponCode, base, baseId);
+  if (disc.error) return disc;
+  if (!disc.amount || disc.amount <= 0) return { error: "Coupon ke baad amount zero ho gaya; support se sampark karein." } as any;
+  return { doc, cycle, baseId, key, base, amount: disc.amount, couponCode: disc.code };
+}
+// Firebase service account se server-side Firestore token (rules bypass).
+// Sirf tab jab FIREBASE_SERVICE_ACCOUNT_JSON Cloudflare secret mein ho.
+let saTokenCache: { token: string; at: number } | null = null;
+async function serviceAccountToken(env: Env): Promise<string | null> {
+  if (!env.FIREBASE_SERVICE_ACCOUNT_JSON) return null;
+  if (saTokenCache && Date.now() - saTokenCache.at < 50 * 60_000) return saTokenCache.token;
+  try {
+    const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    if (!sa.client_email || !sa.private_key) return null;
+    const now = Math.floor(Date.now() / 1000);
+    const b64url = (buf: ArrayBuffer | string) => {
+      const bytes = typeof buf === "string" ? new TextEncoder().encode(buf) : new Uint8Array(buf);
+      let bin = ""; bytes.forEach((b) => { bin += String.fromCharCode(b); });
+      return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    };
+    const unsigned = `${b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${b64url(JSON.stringify({
+      iss: sa.client_email, scope: "https://www.googleapis.com/auth/datastore",
+      aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 }))}`;
+    const pem = String(sa.private_key).replace(/-----BEGIN PRIVATE KEY-----/, "")
+      .replace(/-----END PRIVATE KEY-----/, "").replace(/\s+/g, "");
+    const der = Uint8Array.from(atob(pem), (ch) => ch.charCodeAt(0));
+    const key = await crypto.subtle.importKey("pkcs8", der.buffer,
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+    const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned));
+    const r = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        assertion: `${unsigned}.${b64url(sig)}` }),
+    });
+    if (!r.ok) return null;
+    const d: any = await r.json();
+    if (!d.access_token) return null;
+    saTokenCache = { token: d.access_token, at: Date.now() };
+    return d.access_token;
+  } catch { return null; }
+}
+function addCycle(fromMs: number, cycle: string): string {
+  const d = new Date(fromMs);
+  if (cycle === "yearly") d.setFullYear(d.getFullYear() + 1); else d.setMonth(d.getMonth() + 1);
+  return d.toISOString();
+}
+// Hash-verified success par plan activate karo. writeToken service-account
+// token ho to callback se seedha; warna login ke baad user ke apne token se.
+async function activatePayuPlan(env: Env, writeToken: string, f: Record<string, string>) {
+  const uid = f.udf1, planKey = f.udf2, cycle = f.udf3 === "yearly" ? "yearly" : "monthly";
+  const planId = f.udf4, txnid = f.txnid;
+  if (!uid || !planKey || !planId || !txnid) return { ok: false, error: "Payment jaankari adhuri hai." };
+  const exp: any = await expectedPayuAmount(env, writeToken, `${planId}_${cycle}`, f.udf5 || "");
+  if (exp.error) return { ok: false, error: exp.error };
+  if (Math.abs(Number(f.amount) - exp.amount) > 0.01)
+    return { ok: false, error: "Payment amount plan se match nahi karta; plan activate nahi kiya gaya." };
+  const userDoc = (await fsGet(env, writeToken, `users/${uid}`).catch(() => null)) || {};
+  let processed: string[] = [];
+  try { processed = JSON.parse(userDoc.payuProcessedTxns || "[]"); } catch { processed = []; }
+  if (processed.includes(txnid)) return { ok: true, already: true, plan: planKey };
+  const curExpiry = userDoc.subscriptionExpiry ? new Date(userDoc.subscriptionExpiry).getTime() : 0;
+  const samePlan = normalizePlanKey(userDoc.plan) === planKey && curExpiry > Date.now()
+    && String(userDoc.subscriptionStatus || "").toLowerCase() === "active";
+  const expiry = addCycle(samePlan ? curExpiry : Date.now(), cycle);
+  const ok = await fsPatch(env, writeToken, `users/${uid}`, {
+    plan: exp.doc.heading || planKey, planId, planKey,
+    subscriptionStatus: "active", subscription_status: "active",
+    subscriptionExpiry: expiry, subscription_expiry: expiry,
+    billingCycle: cycle, lastPaymentTxnId: txnid, lastPaymentAmount: exp.amount,
+    lastPaymentAt: new Date().toISOString(), paymentGateway: "PayU",
+    payuProcessedTxns: JSON.stringify([...processed.slice(-19), txnid]),
+    payuPending: "",
+  }).catch(() => false);
+  if (!ok) return { ok: false, error: "Plan save nahi ho paya. Firestore rules ya service account check karein." };
+  // Payment record (admin Payments mein dikhe); na bane to activation nahi rokta.
+  await fsSet(env, writeToken, `payments/${txnid}`, {
+    uid, email: f.email || "", planId, plan: exp.doc.heading || planKey, cycle,
+    amount: exp.amount, currency: "INR", gateway: "PayU", status: "success",
+    txnid, mihpayid: f.mihpayid || "", couponCode: f.udf5 || "",
+    createdAt: new Date().toISOString(),
+  }).catch(() => false);
+  return { ok: true, plan: planKey, expiry };
+}
+function payuFields(get: (k: string) => string): Record<string, string> {
+  const keys = ["status", "txnid", "amount", "productinfo", "firstname", "email",
+    "udf1", "udf2", "udf3", "udf4", "udf5", "hash", "key", "mihpayid", "additionalCharges"];
+  return Object.fromEntries(keys.map((k) => [k, get(k)]));
+}
+async function verifyPayuHash(env: Env, f: Record<string, string>): Promise<boolean> {
+  if (!f.hash || f.key !== env.PAYU_MERCHANT_KEY) return false;
+  const core = `${env.PAYU_MERCHANT_SALT}|${f.status}||||||${f.udf5}|${f.udf4}|${f.udf3}|${f.udf2}|${f.udf1}|${f.email}|${f.firstname}|${f.productinfo}|${f.amount}|${f.txnid}|${env.PAYU_MERCHANT_KEY}`;
+  const expected = await sha512Hex(f.additionalCharges ? `${f.additionalCharges}|${core}` : core);
+  return f.hash.toLowerCase() === expected.toLowerCase();
 }
 
 // ---------- Main router ----------
@@ -1685,40 +1838,82 @@ User Query: "${body.query}"`;
       return json({ success: true, payment: data });
     }
 
-    // ----- payments: PayU (hash generation + response verification) -----
+    // ----- payments: PayU (server-side amount, hash, plan activation) -----
     if (method === "POST" && path === "payu/create-order") {
       if (!user || !token) return json({ success: false, loginRequired: true, error: "Pehle login karein, phir payment karein." }, 401);
-      if (!env.PAYU_MERCHANT_KEY || !env.PAYU_MERCHANT_SALT) return notConfigured("PayU (PAYU_MERCHANT_KEY / PAYU_MERCHANT_SALT)");
-      const txnid = body.txnid || `LA${Date.now()}`;
-      const amount = Number(body.amount || 0).toFixed(2);
-      const productinfo = body.productinfo || "Legal Advisories Subscription";
-      const firstname = body.firstname || user?.name || "Customer";
-      const email = body.email || user?.email || "";
+      const notReady = payuNotConfigured(env);
+      if (notReady) return notReady;
+      // Amount client se bilkul nahi: planId se server plans collection padhta hai.
+      const exp: any = await expectedPayuAmount(env, token,
+        body.planId || body.plan_id || body.plan || "", body.couponCode || body.coupon || "");
+      if (exp.error) return err(exp.error, 400);
+      const txnid = `LA${Date.now()}${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      const amount = Number(exp.amount).toFixed(2);
+      const productinfo = `${exp.doc.heading || exp.key} (${exp.cycle === "yearly" ? "Yearly" : "Monthly"})`;
+      const firstname = String(body.firstname || user?.name || "Customer").slice(0, 60);
+      const email = String(user?.email || body.email || "");
+      if (!email) return err("Account par email nahi hai; payment shuru nahi ho sakta.", 400);
+      const udf1 = user.uid, udf2 = exp.key, udf3 = exp.cycle, udf4 = exp.baseId, udf5 = exp.couponCode || "";
       const hash = await sha512Hex(
-        `${env.PAYU_MERCHANT_KEY}|${txnid}|${amount}|${productinfo}|${firstname}|${email}|||||||||||${env.PAYU_MERCHANT_SALT}`,
+        `${env.PAYU_MERCHANT_KEY}|${txnid}|${amount}|${productinfo}|${firstname}|${email}|${udf1}|${udf2}|${udf3}|${udf4}|${udf5}||||||${env.PAYU_MERCHANT_SALT}`,
       );
+      // Pending record user doc par, taaki callback/activate match kar sake.
+      await fsPatch(env, token, `users/${user.uid}`, {
+        payuPending: JSON.stringify({ txnid, planId: exp.baseId, planKey: exp.key,
+          cycle: exp.cycle, amount: exp.amount, couponCode: udf5, at: new Date().toISOString() }),
+      }).catch(() => false);
       return json({
         success: true,
-        action: `${env.PAYU_BASE_URL || "https://secure.payu.in"}/_payment`,
+        action: `${(env.PAYU_BASE_URL || "https://secure.payu.in").replace(/\/$/, "")}/_payment`,
         params: {
           key: env.PAYU_MERCHANT_KEY, txnid, amount, productinfo, firstname, email,
-          phone: body.phone || "", surl: body.surl || `${url.origin}/api/payu/success`,
-          furl: body.furl || `${url.origin}/api/payu/failure`, hash,
+          phone: body.phone || "", surl: `${url.origin}/api/payu/success`,
+          furl: `${url.origin}/api/payu/failure`,
+          udf1, udf2, udf3, udf4, udf5, hash,
         },
       });
     }
 
     if (method === "POST" && (path === "payu/success" || path === "payu/failure" || path === "payu/webhook" || path === "payment/webhook")) {
-      if (!env.PAYU_MERCHANT_KEY || !env.PAYU_MERCHANT_SALT) return notConfigured("PayU (PAYU_MERCHANT_KEY / PAYU_MERCHANT_SALT)");
+      const notReady = payuNotConfigured(env);
+      if (notReady) return notReady;
       const form = await req.formData().catch(() => null);
-      const get = (k: string) => String(form?.get(k) ?? body[k] ?? "");
-      const status = get("status");
-      const reverse = `${env.PAYU_MERCHANT_SALT}|${status}|||||||||||${get("email")}|${get("firstname")}|${get("productinfo")}|${get("amount")}|${get("txnid")}|${env.PAYU_MERCHANT_KEY}`;
-      const expected = await sha512Hex(reverse);
-      const verified = get("hash") === expected;
-      if (path.endsWith("webhook")) return json({ success: verified, verified, status });
-      const dest = verified && status === "success" ? "/pricing?status=success" : "/pricing?status=failed";
-      return Response.redirect(`${url.origin}${dest}`, 302);
+      const f = payuFields((k) => String(form?.get(k) ?? body[k] ?? ""));
+      const verified = await verifyPayuHash(env, f);
+      const success = verified && f.status === "success" && path !== "payu/failure";
+      let activated = false;
+      if (success) {
+        const sa = await serviceAccountToken(env);
+        if (sa) activated = (await activatePayuPlan(env, sa, f)).ok;
+      }
+      if (path.endsWith("webhook")) return json({ success: verified, verified, status: f.status, activated });
+      if (!success) return Response.redirect(`${url.origin}/pricing?status=failed`, 302);
+      if (activated) return Response.redirect(`${url.origin}/pricing?status=success`, 302);
+      // Service account na ho to hash-proof Billing page tak le jao; login ke
+      // baad wahi /api/payu/activate bulakar plan activate karega.
+      const proof = new URLSearchParams({ status: "success", payu: "1",
+        txnid: f.txnid, amount: f.amount, productinfo: f.productinfo,
+        firstname: f.firstname, email: f.email, udf1: f.udf1, udf2: f.udf2,
+        udf3: f.udf3, udf4: f.udf4, udf5: f.udf5, hash: f.hash, key: f.key,
+        mihpayid: f.mihpayid, ...(f.additionalCharges ? { additionalCharges: f.additionalCharges } : {}) });
+      return Response.redirect(`${url.origin}/pricing?${proof.toString()}`, 302);
+    }
+
+    // Login ke baad deferred activation (service account na hone par).
+    if (method === "POST" && path === "payu/activate") {
+      if (!user || !token) return json({ success: false, loginRequired: true, error: "Pehle login karein." }, 401);
+      const notReady = payuNotConfigured(env);
+      if (notReady) return notReady;
+      const f = payuFields((k) => String(body[k] ?? ""));
+      if (f.status !== "success" || !(await verifyPayuHash(env, f)))
+        return err("Payment verify nahi ho paya; plan activate nahi kiya gaya.", 400);
+      if (f.udf1 !== user.uid)
+        return err("Ye payment is account ka nahi hai; plan activate nahi kiya gaya.", 403);
+      const writeToken = (await serviceAccountToken(env)) || token;
+      const result: any = await activatePayuPlan(env, writeToken, f);
+      return result.ok
+        ? json({ success: true, activated: true, already: !!result.already, plan: result.plan, expiry: result.expiry || null })
+        : err(result.error || "Plan activate nahi ho paya.", 503);
     }
 
     // ----- PDF generation: not feasible server-side on Workers without extra service -----
