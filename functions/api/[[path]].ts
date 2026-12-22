@@ -620,12 +620,13 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
         system += `\n\nLEGAL PRACTICE & JURISDICTION CONTEXT:\n- Applicable Primary Forum: ${body.practiceSettings.jurisdiction}\n- Criminal Law Regime: ${body.practiceSettings.criminalRegime || "BNS 2023 with IPC Concordance"}\n- Citation Standard: ${body.practiceSettings.citationStyle || "Formal Law Journal"}`;
       }
       // Voice mode: live test mein aam chat jawab 26 second le raha tha, voice
-      // mein itni der chup-chaap lagta hai. Voice ke liye chhota tez model,
-      // kam tokens, chhota system prompt.
+      // mein itni der chup-chaap lagta hai. Voice ke liye chhota system
+      // prompt + kam tokens (gpt-6-luna/minimal try kiya, woh hang/502 diya,
+      // isliye proven default model hi rakha).
       const isVoice = body.voice === true;
       const voiceSystem = "Aap Legal Advisories ke senior vakil hain. Client se phone par baat kar rahe hain. Jawab sirf 3-5 chhoti lines mein aasan Hinglish/Hindi mein dein, jaise vakil client se bolta hai. Markdown, bullet, heading bilkul nahi. Zaroori dhara/section, samay-seema aur agla kadam zaroor batayein. Kabhi AI/GPT/model ka zikr na karein. Galat kaam (saboot mitana, gawah ko dhamkana, farar hona) ki salah kabhi na dein; kanooni raasta batayein.";
       const out = isVoice
-        ? await callAI(env, messages.slice(-6), voiceSystem, false, { model: env.OPENAI_VOICE_MODEL || "gpt-6-luna", maxTokens: 700, reasoningEffort: "minimal" })
+        ? await callAI(env, messages.slice(-6), voiceSystem, false, { model: env.OPENAI_VOICE_MODEL || OPENAI_DEFAULT_MODEL, maxTokens: 500, reasoningEffort: "low" })
         : await callAI(env, messages, system, false, await aiOptsFromSettings(env, token));
       if (!out) return err("AI providers are unavailable right now. Please check the API keys / quota in the Cloudflare dashboard.", 502);
       if (user && token) {
