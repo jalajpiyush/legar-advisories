@@ -1,0 +1,9 @@
+# Firebase Auth helper pages are extensionless HTML files. Cloudflare Pages
+# serves them as application/octet-stream by default, so the Google login
+# popup/iframe never runs. Force text/html (Hostinger used .htaccess for this).
+/__/auth/handler
+  Content-Type: text/html; charset=utf-8
+/__/auth/iframe
+  Content-Type: text/html; charset=utf-8
+/__/auth/links
+  Content-Type: text/html; charset=utf-8
