@@ -475,7 +475,7 @@ async function callOpenAIStream(env: Env, messages: Msg[], system: string, opts:
             for (const line of lines) {
               const t = line.trim(); if (!t.startsWith("data:")) continue;
               const data = t.slice(5).trim(); if (data === "[DONE]") continue;
-              try { const j = JSON.parse(data); const delta = j?.choices?.[0]?.delta?.content || ""; if (delta) { c.enqueue(enc.encode(delta)); sent = true; } } catch {}
+              try { const j = JSON.parse(data); const d0 = j?.choices?.[0]?.delta || {}; const delta = d0.content || d0.text || j?.choices?.[0]?.text || ""; if (delta) { c.enqueue(enc.encode(delta)); sent = true; } else if (opts.extraInstruction === "__debug__") { c.enqueue(enc.encode("RAW:" + data.slice(0,300) + "\n")); sent = true; } } catch {}
             }
             if (sent) return;
           }
@@ -1488,7 +1488,6 @@ function corsOrigin(env: Env, origin: string | null): string | null {
   if (!origin) return null;
   const configured = (env.ADMIN_ORIGIN || "").split(",").map((o) => o.trim()).filter(Boolean);
   const allowed = configured.length ? configured : [
-    "https://legal-advisories-admin-portal.pages.dev",
     "https://legal-advisories-admin.pages.dev",
     "http://localhost:5173",
     "http://localhost:4173",
