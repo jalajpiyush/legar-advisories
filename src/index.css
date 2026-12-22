@@ -1,6 +1,9 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Playfair+Display:wght@400;500;600&display=swap');
 @import "tailwindcss";
 @import "./pages/collections.css";
+@import "./pages/chat.css";
+.chat-side summary{list-style:none}
+.chat-side summary::-webkit-details-marker{display:none}
 
 @custom-variant dark (&:where(.dark, .dark *));
 
