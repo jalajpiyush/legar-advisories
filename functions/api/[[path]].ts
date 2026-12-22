@@ -626,7 +626,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       const isVoice = body.voice === true;
       const voiceSystem = "Aap Legal Advisories ke senior vakil hain. Client se phone par baat kar rahe hain. Jawab sirf 3-5 chhoti lines mein aasan Hinglish/Hindi mein dein, jaise vakil client se bolta hai. Markdown, bullet, heading bilkul nahi. Zaroori dhara/section, samay-seema aur agla kadam zaroor batayein. Kabhi AI/GPT/model ka zikr na karein. Galat kaam (saboot mitana, gawah ko dhamkana, farar hona) ki salah kabhi na dein; kanooni raasta batayein.";
       const out = isVoice
-        ? await callAI(env, messages.slice(-6), voiceSystem, false, { model: env.OPENAI_VOICE_MODEL || OPENAI_DEFAULT_MODEL, maxTokens: 500, reasoningEffort: "low" })
+        ? await callAI(env, messages.slice(-6), voiceSystem, false, { model: env.OPENAI_VOICE_MODEL || OPENAI_DEFAULT_MODEL, reasoningEffort: "low" })
         : await callAI(env, messages, system, false, await aiOptsFromSettings(env, token));
       if (!out) return err("AI providers are unavailable right now. Please check the API keys / quota in the Cloudflare dashboard.", 502);
       if (user && token) {
