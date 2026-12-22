@@ -18,6 +18,7 @@ interface Env {
   OPENAI_API_KEY?: string;
   GEMINI_MODEL?: string;
   OPENAI_MODEL?: string;
+  OPENAI_TTS_MODEL?: string;
   FIREBASE_PROJECT_ID?: string;
   RAZORPAY_KEY_ID?: string;
   RAZORPAY_KEY_SECRET?: string;
@@ -630,6 +631,43 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
         }).catch(() => false);
       }
       return json({ message: { content: out.text, model: out.model, role, roleName: rolePrompts[role].name } });
+    }
+
+    // ----- voice assistant TTS (OpenAI audio; browser speechSynthesis Safari
+    // par aksar chup reh jata hai, isliye awaaz server se aati hai) -----
+    if (method === "POST" && path === "tts") {
+      if (!user || !token) return err("Login karke voice assistant use karein.", 401);
+      const text = String(body.text || "").replace(/\s+/g, " ").trim().slice(0, 1500);
+      if (!text) return err("Bolne ke liye text chahiye.", 400);
+      if (!env.OPENAI_API_KEY) return err("Voice service abhi configured nahi hai.", 503);
+      const models = [...new Set([env.OPENAI_TTS_MODEL || "gpt-4o-mini-tts", "tts-1"])];
+      for (const model of models) {
+        try {
+          const r = await fetch("https://api.openai.com/v1/audio/speech", {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: `Bearer ${env.OPENAI_API_KEY}` },
+            body: JSON.stringify({
+              model,
+              voice: "alloy",
+              input: text,
+              response_format: "mp3",
+              ...(model.includes("tts") && model !== "tts-1"
+                ? { instructions: "Speak in warm, clear Indian Hindi/Hinglish like an experienced advocate talking to a client. Natural pace." }
+                : {}),
+            }),
+          });
+          if (r.ok && r.body) {
+            return new Response(r.body, {
+              status: 200,
+              headers: { "content-type": "audio/mpeg", "cache-control": "no-store" },
+            });
+          }
+          console.error("[TTS] openai", model, r.status);
+        } catch (e) {
+          console.error("[TTS] fetch failed", model, e);
+        }
+      }
+      return err("Awaaz banane mein dikkat aa gayi. Jawab screen par padh sakte hain.", 502);
     }
 
     // ----- document analysis (upload) -----

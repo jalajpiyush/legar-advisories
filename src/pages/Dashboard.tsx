@@ -240,7 +240,7 @@ export function Dashboard({
   const [knowledgeSuggestions, setKnowledgeSuggestions] = useState<{concepts: string[], precedents: string[], templates: string[]}>({concepts: [], precedents: [], templates: []});
   
   
-  const { isVoiceMode, voiceState, startVoiceMode, stopVoiceMode } = useLiveVoice();
+  const { isVoiceMode, voiceState, lastQuestion, lastAnswer, startVoiceMode, stopVoiceMode } = useLiveVoice();
   
   const recognitionRef = useRef<any>(null);
   const isLoadingRef = useRef(false);
@@ -1574,26 +1574,26 @@ ${msg.content}`).join('\n\n---\n\n')}
                 <div className="text-center min-h-[120px] w-full max-w-xl px-6">
                    <AnimatePresence mode="wait">
                      <motion.p 
-                       key={prompt || 'empty'}
+                       key={lastQuestion || prompt || 'empty'}
                        initial={{ opacity: 0, y: 10 }}
                        animate={{ opacity: 1, y: 0 }}
                        exit={{ opacity: 0, y: -10 }}
                        className="text-2xl sm:text-3xl text-gray-800 dark:text-neutral-200 font-medium leading-tight tracking-tight"
                      >
-                       {prompt || (voiceState === 'listening' ? "..." : "")}
+                       {lastQuestion || prompt || (voiceState === 'listening' ? "..." : "")}
                      </motion.p>
                    </AnimatePresence>
                    
                    <AnimatePresence>
-                     {voiceState === 'speaking' && chatHistory.length > 0 && chatHistory[chatHistory.length - 1].role === 'model' && (
+                     {(lastAnswer || (voiceState === 'speaking' && chatHistory.length > 0 && chatHistory[chatHistory.length - 1].role === 'model')) && (
                         <motion.div 
                           initial={{ opacity: 0, y: 10 }}
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: -10 }}
                           className="mt-6 p-6 bg-white dark:bg-neutral-900/50 rounded-2xl border border-gray-200 dark:border-neutral-800/50 backdrop-blur-sm shadow-sm"
                         >
-                          <p className="text-lg text-gray-600 dark:text-neutral-400 line-clamp-3 leading-relaxed">
-                            {chatHistory[chatHistory.length - 1].content.replace(/[#*_]/g, '')}
+                          <p className="text-lg text-gray-600 dark:text-neutral-400 leading-relaxed max-h-48 overflow-y-auto">
+                            {(lastAnswer || chatHistory[chatHistory.length - 1]?.content || '').replace(/[#*_]/g, '')}
                           </p>
                         </motion.div>
                      )}
