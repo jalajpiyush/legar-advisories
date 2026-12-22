@@ -277,6 +277,68 @@ const DEFAULT_PLANS: any[] = [
   { id: "plan_lawyer", heading: "For Lawyers & Professionals", description: "Built for advocates, consultants, startups, and professionals who need advanced legal AI.", monthlyPrice: 1999, yearlyPrice: 19190, chatLimit: -1, docLimit: -1, featuresTitle: "", features: ["Unlimited AI chats", "Unlimited document analysis", "OCR for scanned PDFs", "AI contract drafting", "Case law research"] },
 ];
 
+
+// ---------- Plan limits (admin plans collection is the single source) ----------
+// Live plans docs use aiChats/documentAnalysis; admin portal uses
+// chatLimit/docLimit. Both names are read, and admin saves write both, so
+// the limit shown on Billing, set in admin, and enforced here stay the same.
+function istToday(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+function normalizePlanKey(raw: any): string {
+  const v = String(raw || "free").toLowerCase();
+  if (v.includes("enterprise")) return "enterprise";
+  if (v.includes("lawyer") || v.includes("professional") || v.includes("premium") || v === "pro" || v.includes(" pro")) return "lawyer";
+  if (v.includes("individual") || v.includes("starter") || v.includes("basic")) return "individual";
+  return "free";
+}
+const PLAN_ALIASES: Record<string, string[]> = {
+  free: ["free", "plan_free"],
+  individual: ["individual", "starter", "plan_individual", "plan_starter"],
+  lawyer: ["lawyer", "professional", "plan_lawyer", "plan_professional"],
+  enterprise: ["enterprise", "plan_enterprise"],
+};
+const PLAN_DEFAULT_LIMITS: Record<string, { chat: number; doc: number }> = {
+  free: { chat: 20, doc: 3 },
+  individual: { chat: 500, doc: 100 },
+  lawyer: { chat: -1, doc: -1 },
+  enterprise: { chat: -1, doc: -1 },
+};
+function limitOf(doc: any, keys: string[]): number | undefined {
+  for (const k of keys) if (doc && doc[k] !== undefined && doc[k] !== null && doc[k] !== "") return Number(doc[k]);
+  return undefined;
+}
+async function resolvePlan(env: Env, token: string | null, userDoc: any, settings: any) {
+  const key = normalizePlanKey(userDoc?.plan);
+  let plans = token ? await fsList(env, token, "plans").catch(() => []) : [];
+  if (!plans.length) plans = await fsListPublic(env, "plans").catch(() => []);
+  const aliases = PLAN_ALIASES[key] || [key];
+  const doc = (plans.length ? plans : DEFAULT_PLANS).find((x: any) =>
+    aliases.includes(String(x.id || "").toLowerCase())
+    || aliases.some((a) => String(x.name || "").toLowerCase() === a || String(x.heading || "").toLowerCase().includes(a))
+    || (key === "free" && (x.isFree || Number(x.monthlyPrice) === 0)));
+  const defaults = PLAN_DEFAULT_LIMITS[key] || PLAN_DEFAULT_LIMITS.free;
+  let chatLimit = limitOf(doc, ["chatLimit", "aiChats"]);
+  if (chatLimit === undefined) chatLimit = key === "free" && settings?.ai?.freeDailyChatLimit !== undefined
+    ? Number(settings.ai.freeDailyChatLimit) : defaults.chat;
+  let docLimit = limitOf(doc, ["docLimit", "documentAnalysis"]);
+  if (docLimit === undefined) docLimit = defaults.doc;
+  const extra = key === "free" ? Number(userDoc?.extraCredits) || 0 : 0;
+  if (chatLimit >= 0) chatLimit += extra;
+  const trialActive = !!(userDoc?.trialEndsAt && new Date(userDoc.trialEndsAt).getTime() > Date.now());
+  return { key, doc: doc || null, chatLimit: trialActive ? -1 : chatLimit, docLimit: trialActive ? -1 : docLimit, trialActive, extra };
+}
+function usageOf(userDoc: any) {
+  const today = istToday(); const month = today.substring(0, 7);
+  return {
+    today, month,
+    chatUsedToday: userDoc?.lastChatDate === today ? Number(userDoc.chatUsedToday) || 0 : 0,
+    chatUsedMonth: userDoc?.lastChatMonth === month ? Number(userDoc.chatUsedMonth) || 0 : 0,
+    documentUsedToday: userDoc?.lastDocDate === today ? Number(userDoc.documentUsedToday) || 0 : 0,
+    documentUsedMonth: userDoc?.lastDocMonth === month ? Number(userDoc.documentUsedMonth) || 0 : 0,
+  };
+}
+
 async function auditLog(env: Env, token: string, by: string, action: string, detail: string) {
   try {
     await fsCreate(env, token, "admin_audit", { action, detail: String(detail).slice(0, 500), by, at: new Date().toISOString() });
@@ -590,24 +652,60 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
     return json({ success: false, featureDisabled: featureKey,
       error: "Ye feature abhi band hai. Kuch samay baad phir try karein." }, 403);
   }
-  // Blocked user + free daily chat limit (signed-in users only; anonymous demo unaffected)
+  // ----- plan limit enforcement (server-side, all AI endpoints) -----
+  // Free plan: daily limit. Paid finite plans: monthly limit. -1 = unlimited.
+  // Usage is reserved BEFORE the AI call (awaited) so parallel requests
+  // cannot slip past, and rolled back if the AI call then fails.
+  const CHAT_AI_PATHS = new Set(["chat", "research", "draft-document", "extract-fields",
+    "legal-docs/ask", "compliances/ai", "contracts/generate", "contracts/smart-feature"]);
+  const isAiUse = method === "POST" && (CHAT_AI_PATHS.has(path) || path === "legal-docs/upload");
   let userDoc: any = null;
-  if (user && token && !isAdmin && (path === "chat" || path === "legal-docs/upload")) {
-    userDoc = (await fsGet(env, token, `users/${user.uid}`).catch(() => null)) || {};
-    if (userDoc.blocked) return json({ success: false, error: "Aapka account band kar diya gaya hai. Support se sampark karein." }, 403);
-    if (path === "chat") {
-      const planRaw = String(userDoc.plan || "free").toLowerCase();
-      const isFree = !planRaw.includes("lawyer") && !planRaw.includes("individual") && !planRaw.includes("pro") && !planRaw.includes("premium");
-      const trialActive = userDoc.trialEndsAt && new Date(userDoc.trialEndsAt).getTime() > Date.now();
-      if (isFree && !trialActive) {
-        const today = new Date().toISOString().split("T")[0];
-        const used = userDoc.lastChatDate === today ? Number(userDoc.chatUsedToday) || 0 : 0;
-        const limit = Number(settings.ai?.freeDailyChatLimit ?? 20) + (Number(userDoc.extraCredits) || 0);
-        if (limit >= 0 && used >= limit) {
-          return json({ success: false, limitReached: true,
-            error: `Aaj ki free chat limit (${limit}) poori ho gayi hai. Kal phir aaiye ya plan upgrade karein.` }, 429);
-        }
+  let usageReservation: { patch: any; rollback: any } | null = null;
+  const rollbackUsage = async () => {
+    if (usageReservation && user && token) {
+      const r = usageReservation; usageReservation = null;
+      await fsPatch(env, token, `users/${user.uid}`, r.rollback).catch(() => false);
+    }
+  };
+  if (isAiUse) {
+    if (!user || !token) {
+      return json({ success: false, loginRequired: true,
+        error: "Pehle login karein. Login ke baad aapke plan ke hisaab se chat chalegi aur aapka data save rahega." }, 401);
+    }
+    if (!isAdmin) {
+      userDoc = (await fsGet(env, token, `users/${user.uid}`).catch(() => null)) || {};
+      if (userDoc.blocked) return json({ success: false, error: "Aapka account band kar diya gaya hai. Support se sampark karein." }, 403);
+      const plan = await resolvePlan(env, token, userDoc, settings);
+      const usage = usageOf(userDoc);
+      const isDoc = path === "legal-docs/upload";
+      const daily = plan.key === "free";
+      const limit = isDoc ? plan.docLimit : plan.chatLimit;
+      const used = isDoc
+        ? (daily ? usage.documentUsedToday : usage.documentUsedMonth)
+        : (daily ? usage.chatUsedToday : usage.chatUsedMonth);
+      if (limit >= 0 && used >= limit) {
+        return json({ success: false, limitReached: true, plan: plan.key, limit, used,
+          error: isDoc
+            ? `Aapke ${plan.key} plan ki document limit (${limit}${daily ? "/din" : "/mahina"}) poori ho gayi hai. ${daily ? "Kal phir aaiye" : "Agla mahina shuru hone par phir milegi"} ya plan upgrade karein.`
+            : `Aapke ${plan.key} plan ki chat limit (${limit}${daily ? "/din" : "/mahina"}) poori ho gayi hai. ${daily ? "Kal phir aaiye" : "Agla mahina shuru hone par phir milegi"} ya plan upgrade karein.` }, 429);
       }
+      const nowIso = new Date().toISOString();
+      const patch: any = isDoc
+        ? { documentUsedToday: usage.documentUsedToday + 1, lastDocDate: usage.today,
+            documentUsedMonth: usage.documentUsedMonth + 1, lastDocMonth: usage.month, lastActiveAt: nowIso }
+        : { chatUsedToday: usage.chatUsedToday + 1, lastChatDate: usage.today,
+            chatUsedMonth: usage.chatUsedMonth + 1, lastChatMonth: usage.month, lastActiveAt: nowIso };
+      const rollback: any = isDoc
+        ? { documentUsedToday: usage.documentUsedToday, lastDocDate: usage.today,
+            documentUsedMonth: usage.documentUsedMonth, lastDocMonth: usage.month }
+        : { chatUsedToday: usage.chatUsedToday, lastChatDate: usage.today,
+            chatUsedMonth: usage.chatUsedMonth, lastChatMonth: usage.month };
+      const reserved = await fsPatch(env, token, `users/${user.uid}`, patch).catch(() => false);
+      if (!reserved && limit >= 0) {
+        return json({ success: false,
+          error: "Aapka usage save nahi ho paya, isliye chat roki gayi hai taaki limit galat na ho. Thodi der mein phir try karein." }, 502);
+      }
+      if (reserved) usageReservation = { patch, rollback };
     }
   }
 
@@ -616,7 +714,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
     if (method === "GET" && path === "health") return json({ status: "ok" });
 
     if (method === "GET" && path === "models") {
-      if (aiMissing(env)) return err(AI_MISSING_MSG, 500);
+      if (aiMissing(env)) { await rollbackUsage(); return err(AI_MISSING_MSG, 500); }
       return json({
         models: [
           ...(env.GEMINI_API_KEY ? [{ id: env.GEMINI_MODEL || "gemini-3.1-flash-lite", provider: "gemini" }] : []),
@@ -654,7 +752,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
           else messages.push({ role: "user", content: filesText });
         }
       }
-      if (aiMissing(env)) return err(AI_MISSING_MSG, 500);
+      if (aiMissing(env)) { await rollbackUsage(); return err(AI_MISSING_MSG, 500); }
       const rolePrompts: Record<string, { name: string; prompt: string }> = {
         counsel: { name: "Senior Legal Counsel", prompt: "Senior counsel mode: gehri kanooni samajh, constitutional aur statutory interpretation (BNS/BNSS/BSA vs IPC/CrPC), appeal aur litigation ki poori ranniti, har kadam ka risk saaf batao." },
         drafter: { name: "Senior Legal Drafting Specialist", prompt: "Drafting mode: poore ready-to-use contracts, notices, agreements, affidavits — client ki suraksha wale clauses, stamp duty, registration aur jurisdiction ki sahi jankari ke saath." },
@@ -680,18 +778,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       const out = isVoice
         ? await callAI(env, messages.slice(-6), voiceSystem, false, { model: env.OPENAI_VOICE_MODEL || OPENAI_DEFAULT_MODEL, reasoningEffort: "low" })
         : await callAI(env, messages.slice(-12), system, false, { ...(await aiOptsFromSettings(env, token)), reasoningEffort: "low" });
-      if (!out) return err("AI providers are unavailable right now. Please check the API keys / quota in the Cloudflare dashboard.", 502);
-      if (user && token) {
-        const today = new Date().toISOString().split("T")[0];
-        const month = today.substring(0, 7);
-        const prev = userDoc || (await fsGet(env, token, `users/${user.uid}`).catch(() => null)) || {};
-        fsPatch(env, token, `users/${user.uid}`, {
-          chatUsedToday: (prev.lastChatDate === today ? Number(prev.chatUsedToday) || 0 : 0) + 1,
-          lastChatDate: today,
-          chatUsedMonth: (prev.lastChatMonth === month ? Number(prev.chatUsedMonth) || 0 : 0) + 1,
-          lastChatMonth: month, lastActiveAt: new Date().toISOString(),
-        }).catch(() => false);
-      }
+      if (!out) { await rollbackUsage(); return err("AI providers are unavailable right now. Please check the API keys / quota in the Cloudflare dashboard.", 502); }
       return json({ message: { content: out.text, model: out.model, role, roleName: rolePrompts[role].name } });
     }
 
@@ -773,27 +860,28 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
     if (method === "POST" && path === "legal-docs/upload") {
       const form = await req.formData().catch(() => null);
       const file = form?.get("file") as File | null;
-      if (!file) return err("No file uploaded", 400);
+      if (!file) { await rollbackUsage(); return err("No file uploaded", 400); }
       const maxMB = Number(settings.site?.maxUploadMB ?? 10);
       if (maxMB > 0 && file.size > maxMB * 1024 * 1024)
-        return err(`File bahut badi hai. Zyada se zyada ${maxMB} MB ki file upload karein.`, 413);
+        { await rollbackUsage(); return err(`File bahut badi hai. Zyada se zyada ${maxMB} MB ki file upload karein.`, 413); }
       const allowed = String(settings.site?.allowedFileTypes || "").split(",").map((x: string) => x.trim().toLowerCase()).filter(Boolean);
       const ext = (file.name.split(".").pop() || "").toLowerCase();
       if (allowed.length && ext && !allowed.includes(ext))
-        return err(`Is type ki file allowed nahi hai (${ext}). Allowed: ${allowed.join(", ")}`, 415);
+        { await rollbackUsage(); return err(`Is type ki file allowed nahi hai (${ext}). Allowed: ${allowed.join(", ")}`, 415); }
       const text = extractText(file.name, file.type, await file.arrayBuffer());
       if (text === null) {
+        await rollbackUsage();
         return err(
           "This file format (PDF/DOCX/image) cannot be text-extracted on the Cloudflare backend yet. Please upload a .txt/.md file or paste the document text in chat.",
           415,
         );
       }
-      if (!text.trim()) return err("Could not extract text from the document", 400);
-      if (aiMissing(env)) return err(AI_MISSING_MSG, 500);
+      if (!text.trim()) { await rollbackUsage(); return err("Could not extract text from the document", 400); }
+      if (aiMissing(env)) { await rollbackUsage(); return err(AI_MISSING_MSG, 500); }
       const system =
         JSON_SYSTEM + " Analyse this legal document like a senior advocate reading a client's papers. Output strictly JSON with keys: 'summary' (string: kagaz asal mein kehta kya hai, aasan bhasha mein), 'risks' (array of strings: client ke liye khatre wali shartein aur unka asar), 'important_clauses' (array of strings), 'explanations' (array of {term, explanation}: mushkil legal shabdon ka aasan matlab), 'improvements' (array of strings: kya badalna chahiye aur sign karne se pehle kya karna chahiye).";
       const out = await callAI(env, [{ role: "user", content: `Analyze this legal document:\n\n${text.slice(0, 40000)}` }], system, true, await aiOptsFromSettings(env, token));
-      if (!out) return err("Failed to analyze document: AI providers unavailable.", 502);
+      if (!out) { await rollbackUsage(); return err("Failed to analyze document: AI providers unavailable.", 502); }
       const a = parseJsonLoose(out.text);
       return json({
         document_id: Date.now(),
@@ -806,16 +894,16 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
     }
 
     if (method === "POST" && path === "legal-docs/ask") {
-      if (aiMissing(env)) return err(AI_MISSING_MSG, 500);
+      if (aiMissing(env)) { await rollbackUsage(); return err(AI_MISSING_MSG, 500); }
       const prompt = `Client ne ek kagaz diya hai aur usi par sawal puchha hai. Vakil ki tarah kagaz padh kar seedha jawab do, khatre aur fayde dono batao. (Document ID: ${body.document_id})\n\n\n\n${body.documentText ? `Document:\n${String(body.documentText).slice(0, 30000)}\n\n` : ""}Question: ${body.question}`;
       const out = await callAI(env, [{ role: "user", content: prompt }], DOCUMENT_SYSTEM, false, await aiOptsFromSettings(env, token));
-      if (!out) return err("Failed to process question", 502);
+      if (!out) { await rollbackUsage(); return err("Failed to process question", 502); }
       return json({ answer: out.text });
     }
 
     // ----- drafting / generator -----
     if (method === "POST" && path === "draft-document") {
-      if (aiMissing(env)) return err(AI_MISSING_MSG, 500);
+      if (aiMissing(env)) { await rollbackUsage(); return err(AI_MISSING_MSG, 500); }
       const schema = body.schema || {};
       const prompt = `Neeche diye gaye schema aur client ki jankari ke aadhar par poora professional legal document draft karo.
 Schema: ${schema.title || ""} - ${schema.description || ""}
@@ -826,23 +914,23 @@ Instructions:
 2. Format nicely using Markdown with headings, paragraphs and numbered lists.
 3. Output ONLY the markdown document, beginning immediately with the # Document Title. No introductory or concluding text.`;
       const out = await callAI(env, [{ role: "user", content: prompt }], DRAFTING_SYSTEM, false, await aiOptsFromSettings(env, token));
-      if (!out) return err("Failed to draft document", 502);
+      if (!out) { await rollbackUsage(); return err("Failed to draft document", 502); }
       return json({ document: out.text, content: out.text });
     }
 
     if (method === "POST" && path === "extract-fields") {
-      if (aiMissing(env)) return err(AI_MISSING_MSG, 500);
+      if (aiMissing(env)) { await rollbackUsage(); return err(AI_MISSING_MSG, 500); }
       const prompt = `Extract structured field values from the user's instruction for this legal document schema. Return strictly a JSON object mapping field names to values; omit fields you cannot determine.
 Schema: ${JSON.stringify(body.schema || {})}
 User instruction: ${body.prompt || ""}`;
       const out = await callAI(env, [{ role: "user", content: prompt }], JSON_SYSTEM, true, await aiOptsFromSettings(env, token));
-      if (!out) return err("Failed to extract fields", 502);
+      if (!out) { await rollbackUsage(); return err("Failed to extract fields", 502); }
       return json({ extractedData: parseJsonLoose(out.text) });
     }
 
     if (method === "POST" && path === "research") {
-      if (!body.query) return err("Query is required", 400);
-      if (aiMissing(env)) return err(AI_MISSING_MSG, 500);
+      if (!body.query) { await rollbackUsage(); return err("Query is required", 400); }
+      if (aiMissing(env)) { await rollbackUsage(); return err(AI_MISSING_MSG, 500); }
       const prompt = `Is vishay par Indian Law (BNS, BNSS, BSA jahan lage) ke aadhar par vistarit legal research do, Markdown mein in sections ke saath. Pehle nishkarsh, phir vistar. Sirf pakke faislon ke naam lo, citation invent mat karo:
 ## 1. Facts & Issues
 ## 2. Applicable Law (Relevant Acts & Sections)
@@ -852,12 +940,12 @@ User instruction: ${body.prompt || ""}`;
 
 User Query: "${body.query}"`;
       const out = await callAI(env, [{ role: "user", content: prompt }], RESEARCH_SYSTEM, false, await aiOptsFromSettings(env, token));
-      if (!out) return err("Failed to perform legal research.", 502);
+      if (!out) { await rollbackUsage(); return err("Failed to perform legal research.", 502); }
       return json({ result: out.text });
     }
 
     if (method === "POST" && (path === "compliances/ai" || path === "contracts/generate" || path === "contracts/smart-feature")) {
-      if (aiMissing(env)) return err(AI_MISSING_MSG, 500);
+      if (aiMissing(env)) { await rollbackUsage(); return err(AI_MISSING_MSG, 500); }
       const instruction =
         path === "compliances/ai"
           ? `Ye legal notice / compliance mamla hai. Vakil ki tarah samjhao: notice ka asal matlab, jawab ki samay-seema, jawab na dene ka nateeja, lagne wali dharaayein, risk, aur step-by-step kya karna hai:\n${JSON.stringify(body).slice(0, 20000)}`
@@ -867,7 +955,7 @@ User Query: "${body.query}"`;
       const systemForPath =
         path === "compliances/ai" ? COMPLIANCE_SYSTEM : path === "contracts/generate" ? DRAFTING_SYSTEM : CONTRACT_SYSTEM;
       const out = await callAI(env, [{ role: "user", content: instruction }], systemForPath, false, await aiOptsFromSettings(env, token));
-      if (!out) return err("AI providers unavailable", 502);
+      if (!out) { await rollbackUsage(); return err("AI providers unavailable", 502); }
       return json({ result: out.text, content: out.text, document: out.text });
     }
 
@@ -933,40 +1021,55 @@ User Query: "${body.query}"`;
       }, received ? 200 : 502);
     }
 
+    // ----- chat history save (login ke baad bhi data rahe) -----
+    // History user ke apne Firestore doc mein JSON ke roop mein save hoti hai
+    // (workspace ke hisaab se alag field), taaki logout/login ya doosre
+    // device par wahi chats wapas milen. Browser localStorage sirf cache hai.
+    if (path === "user/chat-history" && (method === "GET" || method === "PUT" || method === "POST")) {
+      if (!user || !token) return json({ success: false, error: "Unauthorized" }, 401);
+      const wsRaw = String((method === "GET" ? url.searchParams.get("workspace") : body.workspace) || "default-workspace");
+      const field = "chatHistory_" + wsRaw.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 60);
+      if (method === "GET") {
+        const data = (await fsGet(env, token, `users/${user.uid}`).catch(() => null)) || {};
+        let items: any[] = [];
+        try { items = JSON.parse(String(data[field] || "[]")); } catch { items = []; }
+        return json({ success: true, items: Array.isArray(items) ? items : [] });
+      }
+      let items = Array.isArray(body.items) ? body.items.slice(0, 100) : [];
+      let encoded = JSON.stringify(items);
+      while (encoded.length > 700_000 && items.length > 1) {
+        items = items.slice(0, Math.floor(items.length / 2));
+        encoded = JSON.stringify(items);
+      }
+      const ok = await fsPatch(env, token, `users/${user.uid}`, {
+        [field]: encoded, chatHistoryUpdatedAt: new Date().toISOString(),
+      }).catch(() => false);
+      return ok ? json({ success: true, saved: items.length })
+        : err("Chat history save nahi ho payi. Firestore rules check karein.", 502);
+    }
+
     // ----- user profile / plan / dashboard (Firestore REST) -----
     if (method === "GET" && (path === "user/profile" || path === "user/plan-status" || path === "user/dashboard")) {
       if (!user || !token) return json({ success: false, error: "Unauthorized" }, 401);
       const data = (await fsGet(env, token, `users/${user.uid}`)) || {};
       if (path === "user/profile") return json({ success: true, profile: { uid: user.uid, email: user.email, ...data } });
-      const planRaw = String(data.plan || "free").toLowerCase();
-      const plan = planRaw.includes("lawyer") || planRaw.includes("pro") || planRaw.includes("premium")
-        ? "lawyer" : planRaw.includes("individual") ? "individual" : "free";
-      const today = new Date().toISOString().split("T")[0];
-      const month = today.substring(0, 7);
+      const planInfo = await resolvePlan(env, token, data, settings);
+      const plan = planInfo.key;
+      const u = usageOf(data);
       const usage = {
-        chatUsedToday: data.lastChatDate === today ? Number(data.chatUsedToday) || 0 : 0,
-        chatUsedMonth: data.lastChatMonth === month ? Number(data.chatUsedMonth) || 0 : 0,
-        documentUsedToday: data.lastDocDate === today ? Number(data.documentUsedToday) || 0 : 0,
-        documentUsedMonth: data.lastDocMonth === month ? Number(data.documentUsedMonth) || 0 : 0,
+        chatUsedToday: u.chatUsedToday, chatUsedMonth: u.chatUsedMonth,
+        documentUsedToday: u.documentUsedToday, documentUsedMonth: u.documentUsedMonth,
       };
-      const plansSaved = await fsList(env, token, "plans").catch(() => []);
-      const planDoc = (plansSaved.length ? plansSaved : DEFAULT_PLANS).find((x: any) =>
-        String(x.id || "").includes(plan) || String(x.heading || "").toLowerCase().includes(plan)
-        || (plan === "free" && (x.isFree || Number(x.monthlyPrice) === 0)));
-      const extra = Number(data.extraCredits) || 0;
-      const trialActive = data.trialEndsAt && new Date(data.trialEndsAt).getTime() > Date.now();
       const planPayload = {
         success: true,
         plan,
         subscriptionStatus: data.subscriptionStatus || (plan === "free" ? "free" : "active"),
         subscriptionExpiry: data.subscriptionExpiry || null,
-        trialEndsAt: data.trialEndsAt || null, trialActive: !!trialActive, extraCredits: extra,
+        trialEndsAt: data.trialEndsAt || null, trialActive: planInfo.trialActive, extraCredits: planInfo.extra,
         blocked: !!data.blocked,
         usage,
-        limits: {
-          chatLimit: trialActive ? -1 : (planDoc?.chatLimit !== undefined ? Number(planDoc.chatLimit) : plan === "free" ? 20 : plan === "individual" ? 500 : -1) + (plan === "free" ? extra : 0),
-          docLimit: planDoc?.docLimit !== undefined ? Number(planDoc.docLimit) : plan === "free" ? 3 : plan === "individual" ? 100 : -1,
-        },
+        limitPeriod: plan === "free" ? "day" : "month",
+        limits: { chatLimit: planInfo.chatLimit, docLimit: planInfo.docLimit },
       };
       if (path === "user/plan-status") return json(planPayload);
       return json({ ...planPayload, profile: { uid: user.uid, email: user.email, ...data } });
@@ -1155,7 +1258,19 @@ User Query: "${body.query}"`;
           site: { ...current.site, ...(incoming.site || {}) },
           updatedAt: new Date().toISOString(), updatedBy: user.email });
         const ok = await fsSet(env, token, "site_settings/config", next);
-        if (ok) { invalidateSettingsCache(); await auditLog(env, token, user.email, "settings.update", Object.keys(incoming).join(",")); }
+        if (ok) {
+          invalidateSettingsCache();
+          // Free daily limit do jagah hai (AI settings + free plan); dono ek rakho
+          // taaki admin mein jo dikhe wahi website par chale.
+          if (incoming.ai?.freeDailyChatLimit !== undefined) {
+            const freeLimit = Number(incoming.ai.freeDailyChatLimit);
+            const plansNow = await fsList(env, token, "plans").catch(() => []);
+            const freeDoc = plansNow.find((x: any) => x.isFree || Number(x.monthlyPrice) === 0 || String(x.id).toLowerCase().includes("free"));
+            if (freeDoc) await fsPatch(env, token, `plans/${freeDoc.id}`,
+              { chatLimit: freeLimit, aiChats: freeLimit }).catch(() => false);
+          }
+          await auditLog(env, token, user.email, "settings.update", Object.keys(incoming).join(","));
+        }
         return ok ? json({ success: true, settings: next }) : err(rulesHint, 502);
       }
 
@@ -1227,7 +1342,11 @@ User Query: "${body.query}"`;
 
       // ----- plans & pricing (Firestore plans collection; Billing page reads it) -----
       if (method === "GET" && sub === "plans") {
-        const saved = await fsList(env, token, "plans");
+        const saved = (await fsList(env, token, "plans")).map((x: any) => ({
+          ...x,
+          chatLimit: limitOf(x, ["chatLimit", "aiChats"]) ?? -1,
+          docLimit: limitOf(x, ["docLimit", "documentAnalysis"]) ?? -1,
+        }));
         return json({ success: true, plans: saved.length ? saved : DEFAULT_PLANS, seeded: saved.length > 0,
           note: saved.length ? undefined : "Abhi default plans dikh rahe hain. Save karne par ye Firestore mein likh jayenge aur Billing page wahi padhega." });
       }
@@ -1237,14 +1356,20 @@ User Query: "${body.query}"`;
         let allOk = true;
         for (const plan of plans) {
           const id = String(plan.id || "").replace(/[^a-zA-Z0-9_-]/g, "") || `plan_${Date.now()}`;
+          const chatLimit = plan.chatLimit === undefined ? (limitOf(plan, ["aiChats"]) ?? -1) : Number(plan.chatLimit);
+          const docLimit = plan.docLimit === undefined ? (limitOf(plan, ["documentAnalysis"]) ?? -1) : Number(plan.docLimit);
+          const features = (Array.isArray(plan.features) ? plan.features.map(String) : []).map((f: string) =>
+            f.replace(/^\d+\s+AI chats/i, chatLimit < 0 ? "Unlimited AI chats" : `${chatLimit} AI chats`)
+             .replace(/^\d+\s+document (uploads|analysis)/i, docLimit < 0 ? "Unlimited document $1" : `${docLimit} document $1`));
           const ok = await fsSet(env, token, `plans/${id}`, {
             heading: String(plan.heading || ""), description: String(plan.description || ""),
+            name: String(plan.name || plan.heading || ""),
             monthlyPrice: Number(plan.monthlyPrice) || 0, yearlyPrice: Number(plan.yearlyPrice) || 0,
             isFree: !!plan.isFree || Number(plan.monthlyPrice) === 0,
-            chatLimit: plan.chatLimit === undefined ? -1 : Number(plan.chatLimit),
-            docLimit: plan.docLimit === undefined ? -1 : Number(plan.docLimit),
+            chatLimit, aiChats: chatLimit,
+            docLimit, documentAnalysis: docLimit,
             featuresTitle: String(plan.featuresTitle || ""),
-            features: Array.isArray(plan.features) ? plan.features.map(String) : [],
+            features,
             updatedAt: new Date().toISOString(), updatedBy: user.email,
           });
           if (!ok) allOk = false;

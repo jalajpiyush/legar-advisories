@@ -617,7 +617,7 @@ export function Dashboard({
         if (auth.currentUser) {
           token = await Promise.race([
             auth.currentUser.getIdToken(),
-            new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 1500))
+            new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 8000))
           ]);
         }
       } catch (e) {
