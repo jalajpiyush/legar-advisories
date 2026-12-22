@@ -31,8 +31,37 @@ import { Menu, ChevronLeft, ChevronRight } from 'lucide-react';
 import { motion, AnimatePresence } from "motion/react";
 import Hammer from 'hammerjs';
 import { CommandPalette } from './components/CommandPalette';
+import { AnnouncementPopup } from './components/AnnouncementPopup';
+import { useSiteSettings } from './lib/siteSettings';
+
+const ADMIN_EMAILS = ["legaladvisoriesofficial@gmail.com", "jalaj5475@gmail.com"];
+
+// Page -> admin feature toggle. help / options are always on.
+const PAGE_FEATURE: Record<string, string> = {
+  dashboard: "chat",
+  research: "research",
+  generator: "drafting",
+  create: "drafting",
+  "document-analysis": "documentAnalysis",
+  cases: "cases",
+  compliance: "compliance",
+  vault: "vault",
+  "vault-statements": "vault",
+  "vault-delta": "vault",
+  "vault-supply": "vault",
+  workflows: "workflows",
+  knowledge: "knowledge",
+  guidance: "guidance",
+  history: "history",
+  library: "library",
+  tips: "tips",
+  "shared-threads": "sharedThreads",
+  billing: "billing",
+  "contact-sales": "contactSales",
+};
 
 export default function App() {
+  const siteSettings = useSiteSettings();
   const [currentPage, _setCurrentPage] = useState<PageId | "landing" | "contact-sales" | "terms" | "privacy" | "disclaimer">(() => {
     if (typeof window !== "undefined") {
       const path = window.location.pathname.replace(/^\/+|\/+$/g, "").toLowerCase();
@@ -108,8 +137,43 @@ export default function App() {
     }
   }, [currentPage]);
 
+  // Site name in the browser tab (only when admin changed it from default).
+  React.useEffect(() => {
+    const name = siteSettings.site?.name?.trim();
+    if (name && name !== "Legal Advisories") document.title = name;
+  }, [siteSettings.site?.name, currentPage]);
+
+  // Admin default theme, only until the user picks their own theme.
+  React.useEffect(() => {
+    if (localStorage.getItem("legal_advisories_theme")) return;
+    const t = String(siteSettings.site?.defaultTheme || "system").toLowerCase();
+    const dark = t === "dark" || (t !== "light" && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+    document.documentElement.classList.toggle("dark", !!dark);
+  }, [siteSettings.site?.defaultTheme]);
+
+  // Usage event per page change (fire-and-forget; never blocks the UI).
+  const lastUsagePageRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (lastUsagePageRef.current === currentPage) return;
+    lastUsagePageRef.current = currentPage;
+    (async () => {
+      try {
+        const headers: Record<string, string> = { "content-type": "application/json" };
+        const token = await auth.currentUser?.getIdToken().catch(() => null);
+        if (token) headers.authorization = `Bearer ${token}`;
+        await fetch("/api/usage-event", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ feature: currentPage }),
+          keepalive: true,
+        });
+      } catch { /* analytics must never break navigation */ }
+    })();
+  }, [currentPage]);
+
   const [isSidebarOpen, setIsSidebarOpen] = useState(typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authResolved, setAuthResolved] = useState(false);
   const [userUpdateTrigger, setUserUpdateTrigger] = useState(0);
   const [audienceMode, setAudienceMode] = useState<"user" | "lawyer">(() => {
     return (localStorage.getItem("legal_advisories_audience_mode") as "user" | "lawyer") || "user";
@@ -286,6 +350,7 @@ export default function App() {
   React.useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
+      setAuthResolved(true);
       if (user && currentPage === "landing") {
         setCurrentPage("dashboard");
       } else if (!user && currentPage !== "landing" && currentPage !== "contact-sales" && currentPage !== "terms" && currentPage !== "privacy" && currentPage !== "disclaimer") {
@@ -295,10 +360,54 @@ export default function App() {
     return () => unsubscribe();
   }, [currentPage]);
 
+  const isAdmin = !!currentUser?.email && ADMIN_EMAILS.includes(currentUser.email.toLowerCase());
+  if (siteSettings.maintenanceMode && !isAdmin) {
+    // Also shown while auth is still resolving, so non-admins never see the
+    // site flash; admins pass through as soon as their sign-in resolves.
+    void authResolved;
+    return (
+      <div className="min-h-[100dvh] bg-[#F9F9FA] dark:bg-neutral-950 text-gray-900 dark:text-neutral-100 flex items-center justify-center p-6 font-sans">
+        <div className="text-center max-w-md space-y-4">
+          <div className="w-14 h-14 rounded-xl bg-black dark:bg-white text-white dark:text-neutral-900 mx-auto flex items-center justify-center font-serif text-2xl font-bold select-none">
+            {siteSettings.site?.logoText?.trim() || "L"}
+          </div>
+          <h1 className="text-2xl font-semibold">{siteSettings.site?.name?.trim() || "Legal Advisories"}</h1>
+          <p className="text-sm text-gray-500 dark:text-neutral-400 leading-relaxed">
+            {siteSettings.maintenanceMessage?.trim() || "Site abhi maintenance mein hai. Kuch der baad phir try karein."}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const disabledFeatureCard = (onBack?: () => void) => (
+    <div className="flex-1 h-full min-h-[60vh] flex items-center justify-center p-6">
+      <div className="text-center space-y-3 max-w-sm">
+        <div className="w-12 h-12 border border-gray-200 dark:border-neutral-800 rounded-xl bg-gray-50 dark:bg-neutral-900 mx-auto flex items-center justify-center">
+          <span className="text-gray-400 dark:text-neutral-500 text-xl">🚧</span>
+        </div>
+        <h2 className="text-xl font-medium text-gray-900 dark:text-neutral-100">Ye feature abhi band hai</h2>
+        <p className="text-sm text-gray-500 dark:text-neutral-400">Admin ne ye feature abhi ke liye band kiya hai. Kuch der baad phir try karein.</p>
+        {onBack && (
+          <button onClick={onBack} className="mt-2 px-5 py-2.5 rounded-xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 text-sm font-medium hover:opacity-90">
+            Wapas jayein
+          </button>
+        )}
+      </div>
+    </div>
+  );
+  const isPageDisabled = (page: string) => {
+    const f = PAGE_FEATURE[page];
+    return !!f && (siteSettings.features as any)?.[f] === false;
+  };
+
   if (currentPage === "landing") {
-    return <Landing onEnter={() => setCurrentPage("dashboard")} onContactSales={() => setCurrentPage("contact-sales")} />;
+    return (<><Landing onEnter={() => setCurrentPage("dashboard")} onContactSales={() => setCurrentPage("contact-sales")} /><AnnouncementPopup /></>);
   }
   if (currentPage === "contact-sales") {
+    if (isPageDisabled("contact-sales")) {
+      return <div className="min-h-[100dvh] bg-white dark:bg-neutral-950 flex">{disabledFeatureCard(() => setCurrentPage("landing"))}</div>;
+    }
     return <ContactSales onBack={() => setCurrentPage("landing")} />;
   }
   if (currentPage === "terms") {
@@ -312,6 +421,7 @@ export default function App() {
   }
 
   const renderPage = () => {
+    if (isPageDisabled(currentPage)) return disabledFeatureCard();
     switch (currentPage) {
       case "dashboard":
         return (
@@ -444,6 +554,7 @@ export default function App() {
           </AnimatePresence>
         </div>
         <CookieBanner onAccept={() => {}} />
+        <AnnouncementPopup />
 
         <AnimatePresence>
           {swipeIndicator && (

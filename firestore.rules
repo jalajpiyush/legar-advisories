@@ -1,15 +1,32 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Admin portal: only these Firebase-login emails get admin access.
+    // Keep in sync with ADMIN_EMAILS in functions/api/[[path]].ts.
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email in ['legaladvisoriesofficial@gmail.com', 'jalaj5475@gmail.com'];
+    }
     match /{document=**} {
       allow read, write: if false;
+    }
+
+    // Site settings (announcement popup, theme accent, feature toggles):
+    // everyone may read (the website popup needs it), only admin may write.
+    match /site_settings/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /offers/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
     }
     
     match /users/{userId} {
       allow read: if true;
       allow create: if true;
-      allow update: if request.auth != null && request.auth.uid == userId
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['plan', 'subscriptionStatus', 'subscription_status', 'subscriptionExpiry', 'subscription_expiry', 'chatUsedToday', 'chatUsedMonth', 'documentUsedToday', 'documentUsedMonth']);
+      allow update: if isAdmin() || (request.auth != null && request.auth.uid == userId
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['plan', 'subscriptionStatus', 'subscription_status', 'subscriptionExpiry', 'subscription_expiry', 'extraCredits', 'trialEndsAt', 'blocked', 'notes']));
       allow delete: if request.auth != null && request.auth.uid == userId;
       
       match /billing_history/{docId} {
@@ -26,8 +43,8 @@ service cloud.firestore {
     }
 
     match /subscriptions/{userId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-      allow write: if false; // Only backend or admin SDK can modify subscriptions
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == userId);
+      allow write: if isAdmin();
     }
     
     match /documents/{docId} {
@@ -74,10 +91,29 @@ service cloud.firestore {
     
     match /coupons/{couponId} {
       allow read: if true;
+      allow write: if isAdmin();
     }
 
     match /plans/{planId} {
       allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Admin notifications shown to all users on the website.
+    match /notifications/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Admin audit log: only admins read/write.
+    match /admin_audit/{docId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Feature usage events for admin analytics (no personal content).
+    match /usage_events/{docId} {
+      allow create: if true;
+      allow read, update, delete: if isAdmin();
     }
 
     match /payments/{docId} {
@@ -94,7 +130,7 @@ service cloud.firestore {
 
     match /demo_requests/{docId} {
       allow create: if true;
-      allow read, update, delete: if false;
+      allow read, update, delete: if isAdmin();
     }
 
     match /training_data/{docId} {

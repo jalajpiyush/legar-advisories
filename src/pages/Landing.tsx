@@ -6,6 +6,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { AuthModal } from '../components/AuthModal';
 import { cn } from '../lib/utils';
+import { useSiteSettings } from '../lib/siteSettings';
 
 export function Landing({ onEnter, onContactSales }: { onEnter: () => void; onContactSales?: () => void }) {
   const [scrolled, setScrolled] = useState(false);
@@ -14,6 +15,18 @@ export function Landing({ onEnter, onContactSales }: { onEnter: () => void; onCo
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleLogin = () => setIsAuthOpen(true);
+  const siteSettings = useSiteSettings();
+  const siteName = siteSettings.site?.name?.trim() || 'Legal Advisories';
+  const heroOfferText = siteSettings.content?.heroOfferText?.trim();
+  const faqItems = (siteSettings.content?.faq || []).filter((f: any) => f?.q?.trim() || f?.a?.trim());
+  const testimonialItems = (siteSettings.content?.testimonials || []).filter((t: any) => t?.text?.trim() || t?.name?.trim());
+  const landingSocial = siteSettings.content?.social || ({} as any);
+  const socialLinks = [
+    { label: 'Twitter', url: landingSocial.twitter },
+    { label: 'LinkedIn', url: landingSocial.linkedin },
+    { label: 'Instagram', url: landingSocial.instagram },
+    { label: 'YouTube', url: landingSocial.youtube },
+  ].filter((l) => typeof l.url === 'string' && l.url.trim());
 
   useEffect(() => {
     const handleScroll = () => {
@@ -57,11 +70,11 @@ export function Landing({ onEnter, onContactSales }: { onEnter: () => void; onCo
             >
               <div className="w-8 h-8 sm:w-8.5 sm:h-8.5 bg-black border border-white/20 rounded flex items-center justify-center shrink-0 shadow-xs">
                 <span className="text-white font-serif text-[18px] sm:text-[19px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>
-                  L
+                  {siteSettings.site?.logoText?.trim() || 'L'}
                 </span>
               </div>
               <div className="text-[18px] sm:text-[21px] font-serif tracking-tight text-white leading-tight font-medium">
-                Legal Advisories
+                {siteName}
               </div>
             </div>
             
@@ -265,6 +278,12 @@ export function Landing({ onEnter, onContactSales }: { onEnter: () => void; onCo
 
         <div className="max-w-[1400px] mx-auto px-5 sm:px-8 md:px-12 relative z-10 w-full py-16 sm:py-24">
           <div className="max-w-3xl">
+            {heroOfferText && (
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/10 backdrop-blur px-4 py-1.5 text-[13px] sm:text-sm font-medium text-white mb-6">
+                <Sparkles className="w-4 h-4" />
+                {heroOfferText}
+              </div>
+            )}
             <h1 className="text-[2.75rem] sm:text-[4.25rem] md:text-[5.5rem] font-serif text-white leading-[1.05] tracking-tight mb-6 font-normal">
               Practice Made<br />Perfect
             </h1>
@@ -708,6 +727,47 @@ export function Landing({ onEnter, onContactSales }: { onEnter: () => void; onCo
         </div>
       </section>
 
+      {testimonialItems.length > 0 && (
+        <section className="bg-white dark:bg-neutral-950 pb-16 sm:pb-20">
+          <div className="max-w-[1240px] mx-auto px-5 sm:px-8">
+            <h2 className="text-[2rem] sm:text-[2.75rem] font-serif text-[#1F1F1F] dark:text-white mb-8 tracking-tight font-normal text-center">
+              What our users say
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {testimonialItems.map((t: any, i: number) => (
+                <figure key={i} className="border border-gray-200 dark:border-neutral-800 rounded-2xl p-6 bg-white dark:bg-neutral-900 text-left">
+                  {t.text && <blockquote className="text-[15px] leading-relaxed text-neutral-700 dark:text-neutral-300">{t.text}</blockquote>}
+                  {(t.name || t.role) && (
+                    <figcaption className="mt-4">
+                      {t.name && <div className="text-sm font-semibold text-gray-900 dark:text-white">{t.name}</div>}
+                      {t.role && <div className="text-[13px] text-gray-500 dark:text-neutral-400">{t.role}</div>}
+                    </figcaption>
+                  )}
+                </figure>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {faqItems.length > 0 && (
+        <section className="bg-white dark:bg-neutral-950 pb-16 sm:pb-20">
+          <div className="max-w-3xl mx-auto px-5 sm:px-8">
+            <h2 className="text-[2rem] sm:text-[2.75rem] font-serif text-[#1F1F1F] dark:text-white mb-8 tracking-tight font-normal text-center">
+              Frequently asked questions
+            </h2>
+            <div className="divide-y divide-gray-200 dark:divide-neutral-800 border-y border-gray-200 dark:border-neutral-800">
+              {faqItems.map((f: any, i: number) => (
+                <div key={i} className="py-5 text-left">
+                  {f.q && <h3 className="text-[16px] font-semibold text-gray-900 dark:text-white">{f.q}</h3>}
+                  {f.a && <p className="mt-2 text-[15px] leading-relaxed text-neutral-600 dark:text-neutral-400">{f.a}</p>}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* ─────────────────────────────────────────────────────────────────────────────
           9. FOOTER (Screenshot 10)
              - Left: Legal Advisories, Address, Copyright
@@ -721,14 +781,14 @@ export function Landing({ onEnter, onContactSales }: { onEnter: () => void; onCo
             {/* Col 1 & 2: Branding & Address */}
             <div className="md:col-span-2 space-y-3">
               <h3 className="text-[17px] font-bold text-gray-900 dark:text-white">
-                Legal Advisories
+                {siteName}
               </h3>
               <p className="text-[14px] text-gray-600 dark:text-neutral-400 max-w-sm">
                 An advanced legal research and document assistance platform.
               </p>
               <div className="text-[13px] text-gray-500 dark:text-neutral-500 space-y-1 pt-2">
-                <p>Powered by Legal Advisories</p>
-                <p>© 2026 Legal Advisories Inc. All rights reserved.</p>
+                <p>Powered by {siteName}</p>
+                <p>© 2026 {siteName} Inc. All rights reserved.</p>
                 <p>Rajeev Gandhi Nagar, Farrukhabad, Uttar Pradesh, India 209625</p>
               </div>
             </div>
@@ -780,6 +840,13 @@ export function Landing({ onEnter, onContactSales }: { onEnter: () => void; onCo
                     Contact Us
                   </button>
                 </li>
+                {socialLinks.map((l) => (
+                  <li key={l.label}>
+                    <a href={l.url} target="_blank" rel="noopener noreferrer" className="hover:text-gray-900 dark:hover:text-white transition-colors">
+                      {l.label}
+                    </a>
+                  </li>
+                ))}
               </ul>
             </div>
 

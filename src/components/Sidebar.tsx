@@ -33,6 +33,7 @@ import {
   Workspace 
 } from "../lib/workspaces";
 import { CreateWorkspaceModal } from "./CreateWorkspaceModal";
+import { useSiteSettings } from "../lib/siteSettings";
 
 export type PageId = "dashboard" | "billing" | "vault" | "vault-statements" | "vault-delta" | "vault-supply" | "workflows" | "cases" | "research" | "history" | "library" | "guidance" | "knowledge" | "help" | "create" | "generator" | "compliance" | "shared-threads" | "tips" | "options" | "document-analysis";
 
@@ -50,6 +51,8 @@ interface SidebarProps {
 }
 
 export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout, user, currentChatId, onChatSelect }: SidebarProps) {
+  const siteSettings = useSiteSettings();
+  const features = siteSettings.features;
   const [chatHistory, setChatHistory] = React.useState<HistoryItem[]>([]);
   const [editingChatId, setEditingChatId] = React.useState<string | null>(null);
   const [editingTitle, setEditingTitle] = React.useState("");
@@ -96,18 +99,20 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
         >
           <SidebarIcon className="w-5 h-5" />
         </button>
-        <button 
-          id="collapsed-new-chat-btn"
-          onClick={() => {
-            onPageChange("dashboard");
-            if (onChatSelect) onChatSelect(null);
-            window.dispatchEvent(new CustomEvent('start-new-chat'));
-          }}
-          className="mt-3 p-2 text-gray-700 dark:text-neutral-300 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-neutral-800 rounded-xl transition-colors cursor-pointer"
-          title="New Chat (⌘N)"
-        >
-          <Plus className="w-5 h-5" />
-        </button>
+        {features.chat && (
+          <button 
+            id="collapsed-new-chat-btn"
+            onClick={() => {
+              onPageChange("dashboard");
+              if (onChatSelect) onChatSelect(null);
+              window.dispatchEvent(new CustomEvent('start-new-chat'));
+            }}
+            className="mt-3 p-2 text-gray-700 dark:text-neutral-300 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-neutral-800 rounded-xl transition-colors cursor-pointer"
+            title="New Chat (⌘N)"
+          >
+            <Plus className="w-5 h-5" />
+          </button>
+        )}
       </aside>
     );
   }
@@ -132,7 +137,7 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
               <div 
                 className="sidebar-logo w-7 h-7 rounded bg-black text-white flex items-center justify-center font-serif text-[13px] font-bold shadow-xs shrink-0 select-none transition-colors"
               >
-                L
+                {siteSettings.site?.logoText?.trim() || "L"}
               </div>
               <div className="flex flex-col text-left min-w-0 max-w-[140px]">
                 <span className="text-[13.5px] font-bold text-[#0F172A] dark:text-neutral-100 tracking-tight whitespace-nowrap truncate leading-tight">
@@ -287,152 +292,176 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
         </div>
 
         {/* Primary New Chat Button */}
-        <button 
-          id="sidebar-new-chat-btn"
-          onClick={() => { 
-            onPageChange("dashboard"); 
-            if (onChatSelect) onChatSelect(null); 
-            window.dispatchEvent(new CustomEvent('start-new-chat'));
-            if (window.innerWidth < 768) onToggle(); 
-          }}
-          className="w-full flex items-center justify-between bg-gray-950 dark:bg-white text-white dark:text-neutral-950 hover:bg-gray-800 dark:hover:bg-neutral-100 shadow-sm hover:shadow transition-all rounded-xl px-3.5 py-2.5 text-[14px] font-semibold mb-2 group cursor-pointer active:scale-[0.98]"
-          title="Start a new chat (⌘N)"
-        >
-          <div className="flex items-center gap-2.5">
-            <Plus className="w-[18px] h-[18px] shrink-0" />
-            <span>New Chat</span>
-          </div>
-          <span className="text-[11px] font-mono opacity-70 bg-white/15 dark:bg-black/15 px-1.5 py-0.5 rounded">⌘N</span>
-        </button>
+        {features.chat && (
+          <button 
+            id="sidebar-new-chat-btn"
+            onClick={() => { 
+              onPageChange("dashboard"); 
+              if (onChatSelect) onChatSelect(null); 
+              window.dispatchEvent(new CustomEvent('start-new-chat'));
+              if (window.innerWidth < 768) onToggle(); 
+            }}
+            className="w-full flex items-center justify-between bg-gray-950 dark:bg-white text-white dark:text-neutral-950 hover:bg-gray-800 dark:hover:bg-neutral-100 shadow-sm hover:shadow transition-all rounded-xl px-3.5 py-2.5 text-[14px] font-semibold mb-2 group cursor-pointer active:scale-[0.98]"
+            title="Start a new chat (⌘N)"
+          >
+            <div className="flex items-center gap-2.5">
+              <Plus className="w-[18px] h-[18px] shrink-0" />
+              <span>New Chat</span>
+            </div>
+            <span className="text-[11px] font-mono opacity-70 bg-white/15 dark:bg-black/15 px-1.5 py-0.5 rounded">⌘N</span>
+          </button>
+        )}
 
         {/* Templates Button */}
-        <button 
-          id="sidebar-templates-btn"
-          onClick={() => { onPageChange("create"); if (onChatSelect) onChatSelect(null); if (window.innerWidth < 768) onToggle(); }}
-          className="w-full flex items-center justify-between bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 shadow-sm hover:border-gray-300 dark:hover:border-neutral-700 hover:shadow-sm transition-all rounded-xl px-3 py-2 text-[13px] font-medium text-gray-700 dark:text-neutral-300 mb-5 cursor-pointer"
-        >
-          <div className="flex items-center gap-2">
-            <Wand2 className="w-4 h-4 text-gray-400 dark:text-neutral-500" />
-            <span>Templates</span>
-          </div>
-          <span className="text-gray-400 dark:text-neutral-500 font-serif font-normal italic text-xs">⌘K</span>
-        </button>
+        {features.drafting && (
+          <button 
+            id="sidebar-templates-btn"
+            onClick={() => { onPageChange("create"); if (onChatSelect) onChatSelect(null); if (window.innerWidth < 768) onToggle(); }}
+            className="w-full flex items-center justify-between bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 shadow-sm hover:border-gray-300 dark:hover:border-neutral-700 hover:shadow-sm transition-all rounded-xl px-3 py-2 text-[13px] font-medium text-gray-700 dark:text-neutral-300 mb-5 cursor-pointer"
+          >
+            <div className="flex items-center gap-2">
+              <Wand2 className="w-4 h-4 text-gray-400 dark:text-neutral-500" />
+              <span>Templates</span>
+            </div>
+            <span className="text-gray-400 dark:text-neutral-500 font-serif font-normal italic text-xs">⌘K</span>
+          </button>
+        )}
 
         {/* Navigation */}
         <nav className="space-y-1">
-          <button 
-            onClick={() => { onPageChange("dashboard"); if (window.innerWidth < 768) onToggle(); }}
-            className={cn(
-              "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
-              currentPage === "dashboard" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
-            )}
-          >
-            <Wand2 className={cn("w-[18px] h-[18px]", currentPage === "dashboard" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
-            Assistant
-          </button>
+          {features.chat && (
+            <button 
+              onClick={() => { onPageChange("dashboard"); if (window.innerWidth < 768) onToggle(); }}
+              className={cn(
+                "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
+                currentPage === "dashboard" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
+              )}
+            >
+              <Wand2 className={cn("w-[18px] h-[18px]", currentPage === "dashboard" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
+              Assistant
+            </button>
+          )}
 
-          <button 
-            onClick={() => { onPageChange("vault"); if (window.innerWidth < 768) onToggle(); }}
-            className={cn(
-              "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
-              currentPage.startsWith("vault") ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
-            )}
-          >
-            <Folder className={cn("w-[18px] h-[18px]", currentPage.startsWith("vault") ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
-            Vault
-          </button>
+          {features.vault && (
+            <button 
+              onClick={() => { onPageChange("vault"); if (window.innerWidth < 768) onToggle(); }}
+              className={cn(
+                "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
+                currentPage.startsWith("vault") ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
+              )}
+            >
+              <Folder className={cn("w-[18px] h-[18px]", currentPage.startsWith("vault") ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
+              Vault
+            </button>
+          )}
 
-          <button 
-            onClick={() => { onPageChange("document-analysis"); if (window.innerWidth < 768) onToggle(); }}
-            className={cn(
-              "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
-              currentPage === "document-analysis" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
-            )}
-          >
-            <FileText className={cn("w-[18px] h-[18px]", currentPage === "document-analysis" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
-            Document Analysis
-          </button>
+          {features.documentAnalysis && (
+            <button 
+              onClick={() => { onPageChange("document-analysis"); if (window.innerWidth < 768) onToggle(); }}
+              className={cn(
+                "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
+                currentPage === "document-analysis" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
+              )}
+            >
+              <FileText className={cn("w-[18px] h-[18px]", currentPage === "document-analysis" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
+              Document Analysis
+            </button>
+          )}
 
-          <button 
-            onClick={() => { onPageChange("workflows"); if (window.innerWidth < 768) onToggle(); }}
-            className={cn(
-              "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
-              currentPage === "workflows" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
-            )}
-          >
-            <Network className={cn("w-[18px] h-[18px]", currentPage === "workflows" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
-            Workflows
-          </button>
+          {features.workflows && (
+            <button 
+              onClick={() => { onPageChange("workflows"); if (window.innerWidth < 768) onToggle(); }}
+              className={cn(
+                "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
+                currentPage === "workflows" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
+              )}
+            >
+              <Network className={cn("w-[18px] h-[18px]", currentPage === "workflows" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
+              Workflows
+            </button>
+          )}
 
-          <button 
-            onClick={() => { onPageChange("knowledge"); if (window.innerWidth < 768) onToggle(); }}
-            className={cn(
-              "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
-              currentPage === "knowledge" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
-            )}
-          >
-            <Database className={cn("w-[18px] h-[18px]", currentPage === "knowledge" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
-            Knowledge Base
-          </button>
+          {features.knowledge && (
+            <button 
+              onClick={() => { onPageChange("knowledge"); if (window.innerWidth < 768) onToggle(); }}
+              className={cn(
+                "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
+                currentPage === "knowledge" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
+              )}
+            >
+              <Database className={cn("w-[18px] h-[18px]", currentPage === "knowledge" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
+              Knowledge Base
+            </button>
+          )}
 
-          <button 
-            onClick={() => { onPageChange("library"); if (window.innerWidth < 768) onToggle(); }}
-            className={cn(
-              "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
-              currentPage === "library" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
-            )}
-          >
-            <BookOpen className={cn("w-[18px] h-[18px]", currentPage === "library" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
-            Library
-          </button>
+          {features.library && (
+            <button 
+              onClick={() => { onPageChange("library"); if (window.innerWidth < 768) onToggle(); }}
+              className={cn(
+                "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
+                currentPage === "library" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
+              )}
+            >
+              <BookOpen className={cn("w-[18px] h-[18px]", currentPage === "library" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
+              Library
+            </button>
+          )}
 
-          <button 
-            onClick={() => { onPageChange("guidance"); if (window.innerWidth < 768) onToggle(); }}
-            className={cn(
-              "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
-              currentPage === "guidance" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
-            )}
-          >
-            <FileText className={cn("w-[18px] h-[18px]", currentPage === "guidance" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
-            Guidance
-          </button>
+          {features.guidance && (
+            <button 
+              onClick={() => { onPageChange("guidance"); if (window.innerWidth < 768) onToggle(); }}
+              className={cn(
+                "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
+                currentPage === "guidance" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
+              )}
+            >
+              <FileText className={cn("w-[18px] h-[18px]", currentPage === "guidance" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
+              Guidance
+            </button>
+          )}
 
-          <button 
-            onClick={() => { onPageChange("tips"); if (window.innerWidth < 768) onToggle(); }}
-            className={cn(
-              "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
-              currentPage === "tips" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
-            )}
-          >
-            <Lightbulb className={cn("w-[18px] h-[18px]", currentPage === "tips" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
-            Tips
-          </button>
+          {features.tips && (
+            <button 
+              onClick={() => { onPageChange("tips"); if (window.innerWidth < 768) onToggle(); }}
+              className={cn(
+                "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
+                currentPage === "tips" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
+              )}
+            >
+              <Lightbulb className={cn("w-[18px] h-[18px]", currentPage === "tips" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
+              Tips
+            </button>
+          )}
 
-          <button 
-            onClick={() => { onPageChange("shared-threads"); if (window.innerWidth < 768) onToggle(); }}
-            className={cn(
-              "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
-              currentPage === "shared-threads" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
-            )}
-          >
-            <Share2 className={cn("w-[18px] h-[18px]", currentPage === "shared-threads" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
-            Shared Threads
-          </button>
+          {features.sharedThreads && (
+            <button 
+              onClick={() => { onPageChange("shared-threads"); if (window.innerWidth < 768) onToggle(); }}
+              className={cn(
+                "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
+                currentPage === "shared-threads" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
+              )}
+            >
+              <Share2 className={cn("w-[18px] h-[18px]", currentPage === "shared-threads" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
+              Shared Threads
+            </button>
+          )}
 
-          <button 
-            onClick={() => { onPageChange("history"); if (window.innerWidth < 768) onToggle(); }}
-            className={cn(
-              "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
-              currentPage === "history" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
-            )}
-          >
-            <Clock className={cn("w-[18px] h-[18px]", currentPage === "history" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
-            History
-          </button>
+          {features.history && (
+            <button 
+              onClick={() => { onPageChange("history"); if (window.innerWidth < 768) onToggle(); }}
+              className={cn(
+                "w-full flex items-center gap-2 px-3 py-2 rounded-lg text-[14px] font-medium transition-colors",
+                currentPage === "history" ? "bg-white dark:bg-neutral-900 shadow-sm border border-gray-100 dark:border-neutral-800 text-gray-900 dark:text-neutral-100 font-semibold" : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800/50 hover:text-gray-900 dark:text-neutral-100"
+              )}
+            >
+              <Clock className={cn("w-[18px] h-[18px]", currentPage === "history" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
+              History
+            </button>
+          )}
         </nav>
 
         {/* Recent Chats */}
-        {chatHistory.length > 0 && (
+        {features.chat && chatHistory.length > 0 && (
           <div className="mt-5 pt-4 border-t border-gray-200 dark:border-neutral-800/60">
             <div className="flex items-center justify-between px-2 mb-2">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-neutral-500">
@@ -509,7 +538,7 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
           <button onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: 'terms' }))} className="text-[11px] text-gray-400 dark:text-neutral-500 hover:text-gray-700 dark:text-neutral-300 transition-colors">Terms</button>
           <button onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: 'privacy' }))} className="text-[11px] text-gray-400 dark:text-neutral-500 hover:text-gray-700 dark:text-neutral-300 transition-colors">Privacy</button>
           <button onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: 'disclaimer' }))} className="text-[11px] text-gray-400 dark:text-neutral-500 hover:text-gray-700 dark:text-neutral-300 transition-colors">Disclaimer</button>
-          <a href="mailto:support@legaladvisories.example.com" className="text-[11px] text-gray-400 dark:text-neutral-500 hover:text-gray-700 dark:text-neutral-300 transition-colors">Contact</a>
+          <a href="mailto:legaladvisoriesofficial@gmail.com" className="text-[11px] text-gray-400 dark:text-neutral-500 hover:text-gray-700 dark:text-neutral-300 transition-colors">Contact</a>
         </div>
       </div>
     </aside>

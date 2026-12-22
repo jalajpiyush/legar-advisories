@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useSiteSettings } from '../lib/siteSettings';
 import { X, Mail, Lock, ArrowRight, Chrome, Eye, EyeOff } from 'lucide-react';
 import { 
   auth,
@@ -24,6 +25,15 @@ export function AuthModal({ isOpen, onClose }: AuthModalProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const siteSettings = useSiteSettings();
+  const signupEnabled = siteSettings.site?.signupEnabled !== false;
+  const googleLoginEnabled = siteSettings.site?.googleLoginEnabled !== false;
+  const emailLoginEnabled = siteSettings.site?.emailLoginEnabled !== false;
+
+  // Admin turned signups off: never stay on the signup view.
+  useEffect(() => {
+    if (!signupEnabled && view === 'signup') setView('login');
+  }, [signupEnabled, view]);
 
   if (!isOpen) return null;
 
@@ -118,14 +128,14 @@ export function AuthModal({ isOpen, onClose }: AuthModalProps) {
             <>
               <div className="text-center mb-8">
                 <div className="w-12 h-12 bg-black rounded flex items-center justify-center mx-auto mb-4">
-                  <span className="text-white font-serif text-[28px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>
+                  <span className="text-white font-serif text-[28px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>{siteSettings.site?.logoText?.trim() || 'L'}</span>
                 </div>
                 <h2 className="text-2xl font-serif font-medium text-gray-900 dark:text-neutral-100">
                   {view === 'login' ? 'Welcome back' : view === 'signup' ? 'Create an account' : 'Reset password'}
                 </h2>
                 <p className="text-gray-500 dark:text-neutral-400 mt-2 text-[15px]">
                   {view === 'login' ? 'Enter your details to access your account' : 
-                   view === 'signup' ? 'Sign up to get started with Legal Advisories' : 
+                   view === 'signup' ? `Sign up to get started with ${siteSettings.site?.name?.trim() || 'Legal Advisories'}` : 
                    'Enter your email to receive a reset link'}
                 </p>
               </div>
@@ -137,6 +147,10 @@ export function AuthModal({ isOpen, onClose }: AuthModalProps) {
                 </div>
               )}
 
+              {!emailLoginEnabled && !googleLoginEnabled && view !== 'forgot_password' && (
+                <p className="text-center text-sm text-gray-500 dark:text-neutral-400 py-4">Login abhi band hai. Kuch der baad phir try karein.</p>
+              )}
+              {emailLoginEnabled && (
               <form onSubmit={handleEmailAuth} className="space-y-4">
                 {view === 'signup' && (
                   <div className="space-y-1 mb-4">
@@ -235,9 +249,11 @@ export function AuthModal({ isOpen, onClose }: AuthModalProps) {
                   {!loading && <ArrowRight className="w-4 h-4" />}
                 </button>
               </form>
+              )}
 
-              {view !== 'forgot_password' && (
+              {view !== 'forgot_password' && googleLoginEnabled && (
                 <>
+                  {emailLoginEnabled && (
                   <div className="relative my-8">
                     <div className="absolute inset-0 flex items-center">
                       <div className="w-full border-t border-gray-200 dark:border-neutral-800"></div>
@@ -246,6 +262,7 @@ export function AuthModal({ isOpen, onClose }: AuthModalProps) {
                       <span className="bg-white dark:bg-neutral-900 px-4 text-gray-500 dark:text-neutral-400 font-medium">OR CONTINUE WITH</span>
                     </div>
                   </div>
+                  )}
 
                   <button
                     onClick={handleGoogleSignIn}
@@ -263,6 +280,7 @@ export function AuthModal({ isOpen, onClose }: AuthModalProps) {
                 </>
               )}
 
+              {!(view === 'login' && !signupEnabled) && (
               <div className="mt-8 text-center text-[13px] text-gray-500 dark:text-neutral-400">
                 {view === 'login' ? (
                   <>
@@ -284,6 +302,7 @@ export function AuthModal({ isOpen, onClose }: AuthModalProps) {
                   </button>
                 )}
               </div>
+              )}
             </>
           )}
         </div>

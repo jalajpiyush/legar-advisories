@@ -10,6 +10,8 @@
 //   PAYU_MERCHANT_KEY, PAYU_MERCHANT_SALT, PAYU_BASE_URL
 //   RESEND_API_KEY, DEMO_EMAIL_TO, DEMO_EMAIL_FROM   (demo-request email)
 //   DEMO_WEBHOOK_URL                          (optional demo-request webhook)
+//   ADMIN_EMAILS                              (comma-separated admin emails; defaults below)
+//   ADMIN_ORIGIN                              (comma-separated admin-portal origins for CORS)
 
 interface Env {
   GEMINI_API_KEY?: string;
@@ -27,6 +29,8 @@ interface Env {
   DEMO_EMAIL_TO?: string;
   DEMO_EMAIL_FROM?: string;
   DEMO_WEBHOOK_URL?: string;
+  ADMIN_EMAILS?: string;
+  ADMIN_ORIGIN?: string;
 }
 
 type Ctx = { request: Request; env: Env; params: { path?: string[] } };
@@ -151,6 +155,25 @@ async function fsCreate(env: Env, token: string, collection: string, data: any):
   return { id: String(d.name || "").split("/").pop(), ...fsDecode(d.fields) };
 }
 
+// Anonymous create for public inquiry collections. Firestore rules in this repo
+// allow create on demo_requests and write on training_feedback without auth,
+// so a contact/demo inquiry is saved even when the visitor is not signed in
+// and no email provider key is configured yet. Returns null if rules deny it.
+async function fsCreatePublic(env: Env, collection: string, data: any): Promise<any | null> {
+  try {
+    const r = await fetch(`${fsBase(env)}/${collection}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, fsValue(v)])) }),
+    });
+    if (!r.ok) return null;
+    const d: any = await r.json();
+    return { id: String(d.name || "").split("/").pop(), ...fsDecode(d.fields) };
+  } catch {
+    return null;
+  }
+}
+
 async function fsPatch(env: Env, token: string, path: string, data: any): Promise<boolean> {
   const mask = Object.keys(data).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join("&");
   const r = await fetch(`${fsBase(env)}/${path}?${mask}`, {
@@ -165,6 +188,120 @@ async function fsDelete(env: Env, token: string, path: string): Promise<boolean>
   const r = await fetch(`${fsBase(env)}/${path}`, {
     method: "DELETE",
     headers: { authorization: `Bearer ${token}` },
+  });
+  return r.ok;
+}
+
+
+// ---------- Admin portal + site settings ----------
+// Admin access is enforced server-side: verified Firebase token whose email is
+// in ADMIN_EMAILS (env) or the defaults. Firestore rules must also allow admin
+// writes (see firestore.rules isAdmin()) for settings/coupons/user-plan changes
+// to persist; reads of users/payments/coupons already work under current rules.
+const DEFAULT_ADMIN_EMAILS = ["legaladvisoriesofficial@gmail.com", "jalaj5475@gmail.com"];
+function adminEmails(env: Env): string[] {
+  const fromEnv = (env.ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  return fromEnv.length ? fromEnv : DEFAULT_ADMIN_EMAILS;
+}
+const isAdminUser = (env: Env, user: any) =>
+  !!user?.email && adminEmails(env).includes(String(user.email).toLowerCase());
+
+const DEFAULT_SITE_SETTINGS: any = {
+  announcement: { enabled: false, title: "", message: "", discountText: "", couponCode: "", ctaText: "", ctaUrl: "" },
+  offerBanner: { enabled: false, text: "", couponCode: "" },
+  themeAccent: "",
+  maintenanceMode: false,
+  maintenanceMessage: "",
+  features: {
+    chat: true, voice: true, research: true, drafting: true, contractReview: true,
+    documentAnalysis: true, cases: true, compliance: true, vault: true, workflows: true,
+    knowledge: true, guidance: true, history: true, library: true, tips: true,
+    sharedThreads: true, billing: true, contactSales: true,
+  },
+  ai: { model: "", temperature: null, maxTokens: null, freeDailyChatLimit: 20, extraInstruction: "" },
+  content: {
+    heroOfferText: "", supportEmail: "legaladvisoriesofficial@gmail.com",
+    salesEmail: "legaladvisoriesofficial@gmail.com",
+    social: { twitter: "", linkedin: "", instagram: "", youtube: "" },
+    faq: [], testimonials: [],
+    legalExtra: { terms: "", privacy: "", disclaimer: "" },
+  },
+  site: {
+    name: "Legal Advisories", logoText: "L", defaultTheme: "system",
+    signupEnabled: true, googleLoginEnabled: true, emailLoginEnabled: true,
+    maxUploadMB: 10, allowedFileTypes: "txt,md,csv,json,html,pdf,docx,png,jpg,jpeg",
+  },
+  updatedAt: null,
+  updatedBy: null,
+};
+function mergeSettings(saved: any): any {
+  if (!saved) return structuredClone(DEFAULT_SITE_SETTINGS);
+  const d = DEFAULT_SITE_SETTINGS;
+  return {
+    ...d, ...saved,
+    announcement: { ...d.announcement, ...(saved.announcement || {}) },
+    offerBanner: { ...d.offerBanner, ...(saved.offerBanner || {}) },
+    features: { ...d.features, ...(saved.features || {}) },
+    ai: { ...d.ai, ...(saved.ai || {}) },
+    content: {
+      ...d.content, ...(saved.content || {}),
+      social: { ...d.content.social, ...((saved.content || {}).social || {}) },
+      legalExtra: { ...d.content.legalExtra, ...((saved.content || {}).legalExtra || {}) },
+      faq: Array.isArray(saved.content?.faq) ? saved.content.faq : [],
+      testimonials: Array.isArray(saved.content?.testimonials) ? saved.content.testimonials : [],
+    },
+    site: { ...d.site, ...(saved.site || {}) },
+  };
+}
+
+// Cached settings read (60s) so AI/feature checks do not hit Firestore per call.
+let settingsCache: { at: number; value: any } | null = null;
+async function getSiteSettings(env: Env, token?: string | null): Promise<any> {
+  if (settingsCache && Date.now() - settingsCache.at < 60_000) return settingsCache.value;
+  const saved = token
+    ? await fsGet(env, token, "site_settings/config").catch(() => null)
+    : await fsGetPublic(env, "site_settings/config").catch(() => null);
+  const value = mergeSettings(saved);
+  // Only cache a real read or a public read; defaults are safe to cache too.
+  settingsCache = { at: Date.now(), value };
+  return value;
+}
+function invalidateSettingsCache() { settingsCache = null; }
+
+const DEFAULT_PLANS: any[] = [
+  { id: "plan_free", heading: "Start Free", description: "Explore AI-powered legal assistance with limited daily usage. Perfect for students and first-time users.", monthlyPrice: 0, yearlyPrice: 0, isFree: true, chatLimit: 20, docLimit: 3, featuresTitle: "", features: ["20 AI chats/day", "3 document uploads/day", "Basic legal research", "Document summaries", "Community support"] },
+  { id: "plan_individual", heading: "For Individuals", description: "Everything you need for personal legal guidance and document analysis.", monthlyPrice: 499, yearlyPrice: 4790, chatLimit: 500, docLimit: 100, featuresTitle: "", features: ["500 AI chats/month", "100 document uploads", "Contract analysis", "Legal notice review", "Clause explanation", "Export PDF", "Priority support"] },
+  { id: "plan_lawyer", heading: "For Lawyers & Professionals", description: "Built for advocates, consultants, startups, and professionals who need advanced legal AI.", monthlyPrice: 1999, yearlyPrice: 19190, chatLimit: -1, docLimit: -1, featuresTitle: "", features: ["Unlimited AI chats", "Unlimited document analysis", "OCR for scanned PDFs", "AI contract drafting", "Case law research"] },
+];
+
+async function auditLog(env: Env, token: string, by: string, action: string, detail: string) {
+  try {
+    await fsCreate(env, token, "admin_audit", { action, detail: String(detail).slice(0, 500), by, at: new Date().toISOString() });
+  } catch { /* audit must never break the admin action */ }
+}
+
+async function fsGetPublic(env: Env, path: string): Promise<any | null> {
+  try {
+    const r = await fetch(`${fsBase(env)}/${path}`);
+    if (!r.ok) return null;
+    const d: any = await r.json();
+    return d.fields ? fsDecode(d.fields) : null;
+  } catch { return null; }
+}
+async function fsListPublic(env: Env, path: string): Promise<any[]> {
+  try {
+    const r = await fetch(`${fsBase(env)}/${path}?pageSize=200`);
+    if (!r.ok) return [];
+    const d: any = await r.json();
+    return (d.documents || []).map((doc: any) => ({ id: String(doc.name || "").split("/").pop(), ...fsDecode(doc.fields) }));
+  } catch { return []; }
+}
+// Create-or-replace a document with a fixed id (settings/config).
+async function fsSet(env: Env, token: string, path: string, data: any): Promise<boolean> {
+  const r = await fetch(`${fsBase(env)}/${path}`, {
+    method: "PATCH",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, fsValue(v)])) }),
   });
   return r.ok;
 }
@@ -219,7 +356,8 @@ const JSON_SYSTEM = `You are the senior counsel at Legal Advisories analysing le
 
 type Msg = { role: string; content: string };
 
-async function callGemini(env: Env, messages: Msg[], system: string, jsonMode = false): Promise<{ text: string; model: string } | null> {
+type AiOpts = { model?: string; temperature?: number | null; maxTokens?: number | null; extraInstruction?: string };
+async function callGemini(env: Env, messages: Msg[], system: string, jsonMode = false, opts: AiOpts = {}): Promise<{ text: string; model: string } | null> {
   if (!env.GEMINI_API_KEY) return null;
   const models = [env.GEMINI_MODEL || "gemini-3.1-flash-lite", "gemini-flash-latest"];
   const contents = messages.map((m) => ({
@@ -236,7 +374,11 @@ async function callGemini(env: Env, messages: Msg[], system: string, jsonMode = 
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: system }] },
             contents,
-            ...(jsonMode ? { generationConfig: { responseMimeType: "application/json" } } : {}),
+            generationConfig: {
+              ...(jsonMode ? { responseMimeType: "application/json" } : {}),
+              ...(opts.temperature !== null && opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
+              ...(opts.maxTokens ? { maxOutputTokens: opts.maxTokens } : {}),
+            },
           }),
         },
       );
@@ -258,13 +400,13 @@ async function callGemini(env: Env, messages: Msg[], system: string, jsonMode = 
 const OPENAI_DEFAULT_MODEL = "gpt-6.1-terra";
 const OPENAI_FALLBACK_MODELS = ["gpt-6-luna", "gpt-6.2-sol"];
 
-function openAIModelChain(env: Env): string[] {
-  return [...new Set([env.OPENAI_MODEL || OPENAI_DEFAULT_MODEL, ...OPENAI_FALLBACK_MODELS])];
+function openAIModelChain(env: Env, preferred?: string): string[] {
+  return [...new Set([preferred || env.OPENAI_MODEL || OPENAI_DEFAULT_MODEL, ...OPENAI_FALLBACK_MODELS])];
 }
 
-async function callOpenAI(env: Env, messages: Msg[], system: string, jsonMode = false): Promise<{ text: string; model: string } | null> {
+async function callOpenAI(env: Env, messages: Msg[], system: string, jsonMode = false, opts: AiOpts = {}): Promise<{ text: string; model: string } | null> {
   if (!env.OPENAI_API_KEY) return null;
-  for (const model of openAIModelChain(env)) {
+  for (const model of openAIModelChain(env, opts.model)) {
     try {
       const r = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
@@ -277,6 +419,8 @@ async function callOpenAI(env: Env, messages: Msg[], system: string, jsonMode = 
           ],
           // Reasoning models: keep effort modest for cost/latency on legal Q&A.
           ...(model.startsWith("gpt-6") ? { reasoning_effort: "low" } : {}),
+          ...(opts.temperature !== null && opts.temperature !== undefined && !model.startsWith("gpt-6") ? { temperature: opts.temperature } : {}),
+          ...(opts.maxTokens ? { max_completion_tokens: opts.maxTokens } : {}),
           ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
         }),
       });
@@ -294,8 +438,21 @@ async function callOpenAI(env: Env, messages: Msg[], system: string, jsonMode = 
   return null;
 }
 
-async function callAI(env: Env, messages: Msg[], system = LEGAL_SYSTEM, jsonMode = false) {
-  return (await callOpenAI(env, messages, system, jsonMode)) || (await callGemini(env, messages, system, jsonMode));
+async function callAI(env: Env, messages: Msg[], system = LEGAL_SYSTEM, jsonMode = false, opts: AiOpts = {}) {
+  const fullSystem = opts.extraInstruction
+    ? `${system}\n\nADMIN NOTE (site owner ki hidayat, lawyer persona ke andar hi lagu karo): ${opts.extraInstruction}`
+    : system;
+  return (await callOpenAI(env, messages, fullSystem, jsonMode, opts)) || (await callGemini(env, messages, fullSystem, jsonMode, opts));
+}
+async function aiOptsFromSettings(env: Env, token?: string | null): Promise<AiOpts> {
+  const st = await getSiteSettings(env, token);
+  const ai = st.ai || {};
+  return {
+    model: ai.model || undefined,
+    temperature: ai.temperature === "" || ai.temperature === undefined ? null : ai.temperature,
+    maxTokens: ai.maxTokens ? Number(ai.maxTokens) : null,
+    extraInstruction: ai.extraInstruction || "",
+  };
 }
 
 const aiMissing = (env: Env) => !env.GEMINI_API_KEY && !env.OPENAI_API_KEY;
@@ -350,7 +507,7 @@ async function sha512Hex(message: string): Promise<string> {
 }
 
 // ---------- Main router ----------
-export async function onRequest(ctx: Ctx): Promise<Response> {
+async function handleRequest(ctx: Ctx): Promise<Response> {
   const { request: req, env } = ctx;
   const url = new URL(req.url);
   const path = url.pathname.replace(/^\/api\/?/, "").replace(/\/$/, "");
@@ -359,6 +516,50 @@ export async function onRequest(ctx: Ctx): Promise<Response> {
   const body: any = method === "GET" || method === "DELETE"
     ? {}
     : await req.clone().json().catch(() => ({}));
+
+  // ----- admin-controlled gates: maintenance, feature toggles, blocked users -----
+  const settings = await getSiteSettings(env, token);
+  const isAdmin = isAdminUser(env, user);
+  const gateExempt = path === "health" || path === "site-settings" || path === "notifications"
+    || path.startsWith("admin/") || path === "coupons/validate";
+  if (!gateExempt && settings.maintenanceMode && !isAdmin) {
+    return json({ success: false, maintenance: true,
+      error: settings.maintenanceMessage || "Site maintenance par hai. Thodi der mein wapas aaiye." }, 503);
+  }
+  const featureForPath: Record<string, string> = {
+    "chat": "chat", "research": "research", "draft-document": "drafting",
+    "extract-fields": "drafting", "legal-docs/upload": "documentAnalysis",
+    "legal-docs/ask": "documentAnalysis", "contracts/generate": "contractReview",
+    "contracts/smart-feature": "contractReview", "compliances/ai": "compliance",
+    "cases": "cases", "compliances": "compliance", "contact/demo": "contactSales",
+  };
+  const featureKey = featureForPath[path]
+    || (path.startsWith("cases/") ? "cases" : path.startsWith("compliances/") ? "compliance"
+      : path.startsWith("contracts/") ? "contractReview" : null);
+  if (!gateExempt && featureKey && settings.features?.[featureKey] === false && !isAdmin) {
+    return json({ success: false, featureDisabled: featureKey,
+      error: "Ye feature abhi band hai. Kuch samay baad phir try karein." }, 403);
+  }
+  // Blocked user + free daily chat limit (signed-in users only; anonymous demo unaffected)
+  let userDoc: any = null;
+  if (user && token && !isAdmin && (path === "chat" || path === "legal-docs/upload")) {
+    userDoc = (await fsGet(env, token, `users/${user.uid}`).catch(() => null)) || {};
+    if (userDoc.blocked) return json({ success: false, error: "Aapka account band kar diya gaya hai. Support se sampark karein." }, 403);
+    if (path === "chat") {
+      const planRaw = String(userDoc.plan || "free").toLowerCase();
+      const isFree = !planRaw.includes("lawyer") && !planRaw.includes("individual") && !planRaw.includes("pro") && !planRaw.includes("premium");
+      const trialActive = userDoc.trialEndsAt && new Date(userDoc.trialEndsAt).getTime() > Date.now();
+      if (isFree && !trialActive) {
+        const today = new Date().toISOString().split("T")[0];
+        const used = userDoc.lastChatDate === today ? Number(userDoc.chatUsedToday) || 0 : 0;
+        const limit = Number(settings.ai?.freeDailyChatLimit ?? 20) + (Number(userDoc.extraCredits) || 0);
+        if (limit >= 0 && used >= limit) {
+          return json({ success: false, limitReached: true,
+            error: `Aaj ki free chat limit (${limit}) poori ho gayi hai. Kal phir aaiye ya plan upgrade karein.` }, 429);
+        }
+      }
+    }
+  }
 
   try {
     // ----- health / models / suggestions -----
@@ -369,7 +570,7 @@ export async function onRequest(ctx: Ctx): Promise<Response> {
       return json({
         models: [
           ...(env.GEMINI_API_KEY ? [{ id: env.GEMINI_MODEL || "gemini-3.1-flash-lite", provider: "gemini" }] : []),
-          ...(env.OPENAI_API_KEY ? [{ id: env.OPENAI_MODEL || OPENAI_DEFAULT_MODEL, provider: "openai" }] : []),
+          ...(env.OPENAI_API_KEY ? [{ id: settings.ai?.model || env.OPENAI_MODEL || OPENAI_DEFAULT_MODEL, provider: "openai" }] : []),
         ],
       });
     }
@@ -415,8 +616,19 @@ export async function onRequest(ctx: Ctx): Promise<Response> {
       if (body.practiceSettings?.jurisdiction) {
         system += `\n\nLEGAL PRACTICE & JURISDICTION CONTEXT:\n- Applicable Primary Forum: ${body.practiceSettings.jurisdiction}\n- Criminal Law Regime: ${body.practiceSettings.criminalRegime || "BNS 2023 with IPC Concordance"}\n- Citation Standard: ${body.practiceSettings.citationStyle || "Formal Law Journal"}`;
       }
-      const out = await callAI(env, messages, system);
+      const out = await callAI(env, messages, system, false, await aiOptsFromSettings(env, token));
       if (!out) return err("AI providers are unavailable right now. Please check the API keys / quota in the Cloudflare dashboard.", 502);
+      if (user && token) {
+        const today = new Date().toISOString().split("T")[0];
+        const month = today.substring(0, 7);
+        const prev = userDoc || (await fsGet(env, token, `users/${user.uid}`).catch(() => null)) || {};
+        fsPatch(env, token, `users/${user.uid}`, {
+          chatUsedToday: (prev.lastChatDate === today ? Number(prev.chatUsedToday) || 0 : 0) + 1,
+          lastChatDate: today,
+          chatUsedMonth: (prev.lastChatMonth === month ? Number(prev.chatUsedMonth) || 0 : 0) + 1,
+          lastChatMonth: month, lastActiveAt: new Date().toISOString(),
+        }).catch(() => false);
+      }
       return json({ message: { content: out.text, model: out.model, role, roleName: rolePrompts[role].name } });
     }
 
@@ -425,6 +637,13 @@ export async function onRequest(ctx: Ctx): Promise<Response> {
       const form = await req.formData().catch(() => null);
       const file = form?.get("file") as File | null;
       if (!file) return err("No file uploaded", 400);
+      const maxMB = Number(settings.site?.maxUploadMB ?? 10);
+      if (maxMB > 0 && file.size > maxMB * 1024 * 1024)
+        return err(`File bahut badi hai. Zyada se zyada ${maxMB} MB ki file upload karein.`, 413);
+      const allowed = String(settings.site?.allowedFileTypes || "").split(",").map((x: string) => x.trim().toLowerCase()).filter(Boolean);
+      const ext = (file.name.split(".").pop() || "").toLowerCase();
+      if (allowed.length && ext && !allowed.includes(ext))
+        return err(`Is type ki file allowed nahi hai (${ext}). Allowed: ${allowed.join(", ")}`, 415);
       const text = extractText(file.name, file.type, await file.arrayBuffer());
       if (text === null) {
         return err(
@@ -436,7 +655,7 @@ export async function onRequest(ctx: Ctx): Promise<Response> {
       if (aiMissing(env)) return err(AI_MISSING_MSG, 500);
       const system =
         JSON_SYSTEM + " Analyse this legal document like a senior advocate reading a client's papers. Output strictly JSON with keys: 'summary' (string: kagaz asal mein kehta kya hai, aasan bhasha mein), 'risks' (array of strings: client ke liye khatre wali shartein aur unka asar), 'important_clauses' (array of strings), 'explanations' (array of {term, explanation}: mushkil legal shabdon ka aasan matlab), 'improvements' (array of strings: kya badalna chahiye aur sign karne se pehle kya karna chahiye).";
-      const out = await callAI(env, [{ role: "user", content: `Analyze this legal document:\n\n${text.slice(0, 40000)}` }], system, true);
+      const out = await callAI(env, [{ role: "user", content: `Analyze this legal document:\n\n${text.slice(0, 40000)}` }], system, true, await aiOptsFromSettings(env, token));
       if (!out) return err("Failed to analyze document: AI providers unavailable.", 502);
       const a = parseJsonLoose(out.text);
       return json({
@@ -452,7 +671,7 @@ export async function onRequest(ctx: Ctx): Promise<Response> {
     if (method === "POST" && path === "legal-docs/ask") {
       if (aiMissing(env)) return err(AI_MISSING_MSG, 500);
       const prompt = `Client ne ek kagaz diya hai aur usi par sawal puchha hai. Vakil ki tarah kagaz padh kar seedha jawab do, khatre aur fayde dono batao. (Document ID: ${body.document_id})\n\n\n\n${body.documentText ? `Document:\n${String(body.documentText).slice(0, 30000)}\n\n` : ""}Question: ${body.question}`;
-      const out = await callAI(env, [{ role: "user", content: prompt }], DOCUMENT_SYSTEM);
+      const out = await callAI(env, [{ role: "user", content: prompt }], DOCUMENT_SYSTEM, false, await aiOptsFromSettings(env, token));
       if (!out) return err("Failed to process question", 502);
       return json({ answer: out.text });
     }
@@ -469,7 +688,7 @@ Instructions:
 1. Write in professional legal language, incorporating the provided data naturally. Do not use placeholders like [Name] if data is provided; leave standard blanks (e.g. "_______") only where data is missing.
 2. Format nicely using Markdown with headings, paragraphs and numbered lists.
 3. Output ONLY the markdown document, beginning immediately with the # Document Title. No introductory or concluding text.`;
-      const out = await callAI(env, [{ role: "user", content: prompt }], DRAFTING_SYSTEM);
+      const out = await callAI(env, [{ role: "user", content: prompt }], DRAFTING_SYSTEM, false, await aiOptsFromSettings(env, token));
       if (!out) return err("Failed to draft document", 502);
       return json({ document: out.text, content: out.text });
     }
@@ -479,7 +698,7 @@ Instructions:
       const prompt = `Extract structured field values from the user's instruction for this legal document schema. Return strictly a JSON object mapping field names to values; omit fields you cannot determine.
 Schema: ${JSON.stringify(body.schema || {})}
 User instruction: ${body.prompt || ""}`;
-      const out = await callAI(env, [{ role: "user", content: prompt }], JSON_SYSTEM, true);
+      const out = await callAI(env, [{ role: "user", content: prompt }], JSON_SYSTEM, true, await aiOptsFromSettings(env, token));
       if (!out) return err("Failed to extract fields", 502);
       return json({ extractedData: parseJsonLoose(out.text) });
     }
@@ -495,7 +714,7 @@ User instruction: ${body.prompt || ""}`;
 ## 5. Practical Guidance & Conclusion
 
 User Query: "${body.query}"`;
-      const out = await callAI(env, [{ role: "user", content: prompt }], RESEARCH_SYSTEM);
+      const out = await callAI(env, [{ role: "user", content: prompt }], RESEARCH_SYSTEM, false, await aiOptsFromSettings(env, token));
       if (!out) return err("Failed to perform legal research.", 502);
       return json({ result: out.text });
     }
@@ -510,7 +729,7 @@ User Query: "${body.query}"`;
             : `Is contract ko vakil ki tarah padh kar aasan bhasha mein samjhao: har mahatvapurna shart ka asar, client ke liye khatre, ek-tarfa shartein, aur kya badalna chahiye:\n${JSON.stringify(body).slice(0, 20000)}`;
       const systemForPath =
         path === "compliances/ai" ? COMPLIANCE_SYSTEM : path === "contracts/generate" ? DRAFTING_SYSTEM : CONTRACT_SYSTEM;
-      const out = await callAI(env, [{ role: "user", content: instruction }], systemForPath);
+      const out = await callAI(env, [{ role: "user", content: instruction }], systemForPath, false, await aiOptsFromSettings(env, token));
       if (!out) return err("AI providers unavailable", 502);
       return json({ result: out.text, content: out.text, document: out.text });
     }
@@ -525,14 +744,21 @@ User Query: "${body.query}"`;
         sessionId: body.sessionId || "anonymous",
         timestamp: new Date().toISOString(),
       };
-      // Local JSONL file write from Express is not possible on Workers; store in Firestore when signed in.
-      if (user && token) await fsCreate(env, token, "training_feedback", entry).catch(() => null);
-      return json({ success: true });
+      // Local JSONL file write from Express is not possible on Workers; store in
+      // Firestore (signed-in token first, then anonymous create allowed by rules).
+      let saved = false;
+      if (user && token) saved = !!(await fsCreate(env, token, "training_feedback", entry).catch(() => null));
+      if (!saved) saved = !!(await fsCreatePublic(env, "training_feedback", entry));
+      return json({ success: saved, saved }, saved ? 200 : 502);
     }
 
     if (method === "POST" && path === "contact/demo") {
       const entry = { ...body, marketing_opt_in: !!body.marketing_opt_in, created_at: Date.now() };
-      if (user && token) await fsCreate(env, token, "demo_requests", entry).catch(() => null);
+      // Save first so the inquiry is never lost: signed-in token if present,
+      // otherwise anonymous Firestore create (demo_requests rules allow create).
+      let saved = false;
+      if (user && token) saved = !!(await fsCreate(env, token, "demo_requests", entry).catch(() => null));
+      if (!saved) saved = !!(await fsCreatePublic(env, "demo_requests", entry));
       let emailed = false;
       if (env.RESEND_API_KEY) {
         const to = env.DEMO_EMAIL_TO || "legaladvisoriesofficial@gmail.com";
@@ -548,17 +774,26 @@ User Query: "${body.query}"`;
         }).catch(() => null);
         emailed = !!r?.ok;
       }
+      let webhookDelivered = false;
       if (env.DEMO_WEBHOOK_URL) {
-        await fetch(env.DEMO_WEBHOOK_URL, {
+        const wr = await fetch(env.DEMO_WEBHOOK_URL, {
           method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(entry),
         }).catch(() => null);
+        webhookDelivered = !!wr?.ok;
       }
+      // Honest result: success only if the inquiry was actually saved,
+      // emailed, or delivered to a webhook. Never claim an email was sent
+      // when RESEND_API_KEY is missing or Resend rejected the send.
+      const received = saved || emailed || webhookDelivered;
       return json({
-        success: true,
-        message: "Demo request received successfully.",
+        success: received,
+        message: received
+          ? "Demo request received successfully."
+          : "Demo request could not be saved or emailed. Please email legaladvisoriesofficial@gmail.com directly.",
+        saved,
         emailSent: emailed,
-        ...(env.RESEND_API_KEY ? {} : { note: "Email notification not configured: add RESEND_API_KEY in Cloudflare to receive demo requests by email." }),
-      });
+        ...(emailed ? {} : { note: "Email notification not sent: add RESEND_API_KEY in Cloudflare (DEMO_EMAIL_TO defaults to legaladvisoriesofficial@gmail.com) to receive demo requests by email. The inquiry is saved in Firestore demo_requests when saved=true." }),
+      }, received ? 200 : 502);
     }
 
     // ----- user profile / plan / dashboard (Firestore REST) -----
@@ -577,15 +812,23 @@ User Query: "${body.query}"`;
         documentUsedToday: data.lastDocDate === today ? Number(data.documentUsedToday) || 0 : 0,
         documentUsedMonth: data.lastDocMonth === month ? Number(data.documentUsedMonth) || 0 : 0,
       };
+      const plansSaved = await fsList(env, token, "plans").catch(() => []);
+      const planDoc = (plansSaved.length ? plansSaved : DEFAULT_PLANS).find((x: any) =>
+        String(x.id || "").includes(plan) || String(x.heading || "").toLowerCase().includes(plan)
+        || (plan === "free" && (x.isFree || Number(x.monthlyPrice) === 0)));
+      const extra = Number(data.extraCredits) || 0;
+      const trialActive = data.trialEndsAt && new Date(data.trialEndsAt).getTime() > Date.now();
       const planPayload = {
         success: true,
         plan,
         subscriptionStatus: data.subscriptionStatus || (plan === "free" ? "free" : "active"),
         subscriptionExpiry: data.subscriptionExpiry || null,
+        trialEndsAt: data.trialEndsAt || null, trialActive: !!trialActive, extraCredits: extra,
+        blocked: !!data.blocked,
         usage,
         limits: {
-          chatLimit: plan === "free" ? 20 : plan === "individual" ? 500 : -1,
-          docLimit: plan === "free" ? 3 : plan === "individual" ? 100 : -1,
+          chatLimit: trialActive ? -1 : (planDoc?.chatLimit !== undefined ? Number(planDoc.chatLimit) : plan === "free" ? 20 : plan === "individual" ? 500 : -1) + (plan === "free" ? extra : 0),
+          docLimit: planDoc?.docLimit !== undefined ? Number(planDoc.docLimit) : plan === "free" ? 3 : plan === "individual" ? 100 : -1,
         },
       };
       if (path === "user/plan-status") return json(planPayload);
@@ -638,6 +881,358 @@ User Query: "${body.query}"`;
           return created ? json({ success: true, item: created }) : err("Could not save. Check Firestore rules.", 502);
         }
       }
+    }
+
+
+    // ----- public notifications (admin announcement to all users) -----
+    if (method === "GET" && path === "notifications") {
+      const all = token ? await fsList(env, token, "notifications") : await fsListPublic(env, "notifications");
+      const active = all.filter((n: any) => n.active !== false)
+        .sort((a: any, b: any) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""))).slice(0, 10);
+      return json({ success: true, notifications: active });
+    }
+    // ----- feature usage event (for admin analytics; no personal content) -----
+    if (method === "POST" && path === "usage-event") {
+      const feature = String(body.feature || "").slice(0, 40);
+      if (!feature) return err("feature is required", 400);
+      const entry = { feature, uid: user?.uid || "anonymous", at: new Date().toISOString(), date: new Date().toISOString().split("T")[0] };
+      let saved = false;
+      if (user && token) saved = !!(await fsCreate(env, token, "usage_events", entry).catch(() => null));
+      if (!saved) saved = !!(await fsCreatePublic(env, "usage_events", entry));
+      return json({ success: saved }, saved ? 200 : 502);
+    }
+
+    // ----- public site settings (announcement popup / theme / feature toggles) -----
+    if (method === "GET" && path === "site-settings") {
+      const saved = token ? await fsGet(env, token, "site_settings/config") : await fsGetPublic(env, "site_settings/config");
+      return new Response(JSON.stringify({ success: true, settings: mergeSettings(saved) }), {
+        status: 200,
+        headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=60" },
+      });
+    }
+
+    // ----- public coupon validation -----
+    if (method === "POST" && path === "coupons/validate") {
+      const code = String(body.code || "").trim().toUpperCase();
+      if (!code) return err("Coupon code is required", 400);
+      const byId = token ? await fsGet(env, token, `coupons/${code}`) : await fsGetPublic(env, `coupons/${code}`);
+      const coupons = byId ? [{ id: code, ...byId }]
+        : token ? await fsList(env, token, "coupons") : await fsListPublic(env, "coupons");
+      const c = coupons.find((x: any) => String(x.code || x.id || "").toUpperCase() === code);
+      if (!c) return json({ success: false, valid: false, error: "Coupon not found" }, 404);
+      if (c.active === false || c.status === "inactive") return json({ success: false, valid: false, error: "Coupon is disabled" }, 400);
+      const expiry = c.expiry || c.expiryDate;
+      if (expiry && new Date(expiry).getTime() < Date.now())
+        return json({ success: false, valid: false, error: "Coupon has expired" }, 400);
+      if (c.usageLimit && (Number(c.usedCount) || 0) >= Number(c.usageLimit))
+        return json({ success: false, valid: false, error: "Coupon usage limit has been reached" }, 400);
+      const applicablePlan = c.applicablePlan || "all";
+      if (body.planId && applicablePlan !== "all" && !String(body.planId).toLowerCase().includes(String(applicablePlan).toLowerCase()))
+        return json({ success: false, valid: false, error: "Ye coupon is plan par lagu nahi hai" }, 400);
+      const discountType = c.discountType || "percent";
+      const discountValue = Number(c.discountValue ?? c.discountPercent) || 0;
+      return json({ success: true, valid: true, code, discountPercent: discountType === "percent" ? discountValue : 0,
+        discountType, discountValue, applicablePlan, description: c.description || "" });
+    }
+
+    // ----- admin portal (server-side admin-email check on every route) -----
+    if (path.startsWith("admin/")) {
+      if (!user || !token) return json({ success: false, error: "Unauthorized: sign in first" }, 401);
+      if (!isAdminUser(env, user)) return json({ success: false, error: "Access denied: this account is not an admin" }, 403);
+      const sub = path.slice("admin/".length);
+      const rulesHint = "Firestore rules denied this write. Deploy the updated firestore.rules (isAdmin) from the Firebase console, then retry.";
+
+      if (method === "GET" && sub === "stats") {
+        const [users, payments, inquiries, coupons, feedback] = await Promise.all([
+          fsList(env, token, "users"), fsList(env, token, "payments"),
+          fsList(env, token, "demo_requests"), fsList(env, token, "coupons"),
+          fsList(env, token, "training_feedback"),
+        ]);
+        const now = Date.now();
+        const ts = (v: any) => { const t = v ? new Date(v).getTime() : NaN; return Number.isFinite(t) ? t : 0; };
+        const active7 = users.filter((u: any) => Math.max(ts(u.lastChatDate), ts(u.lastActiveAt), ts(u.updatedAt)) > now - 7 * 864e5).length;
+        const active30 = users.filter((u: any) => Math.max(ts(u.lastChatDate), ts(u.lastActiveAt), ts(u.updatedAt)) > now - 30 * 864e5).length;
+        const planCounts: Record<string, number> = {};
+        for (const u of users) { const k = String(u.plan || "Free"); planCounts[k] = (planCounts[k] || 0) + 1; }
+        const paidPayments = payments.filter((x: any) => ["success", "paid", "captured", "completed"].includes(String(x.status || "").toLowerCase()));
+        const revenue = paidPayments.reduce((sum: number, x: any) => sum + (Number(x.amount) || 0), 0);
+        return json({ success: true, stats: {
+          totalUsers: users.length, activeUsers7d: active7, activeUsers30d: active30,
+          planCounts, totalPayments: payments.length, paidPayments: paidPayments.length,
+          revenue, inquiries: inquiries.length, coupons: coupons.length, feedback: feedback.length,
+          chatsNote: "Chat count is not stored centrally yet; active users are derived from last activity dates on user profiles.",
+        }});
+      }
+
+      if (method === "GET" && sub === "users") {
+        const users = await fsList(env, token, "users");
+        return json({ success: true, users: users.map((u: any) => ({
+          id: u.id, email: u.email || null, name: u.name || u.displayName || null,
+          plan: u.plan || "Free", subscriptionStatus: u.subscriptionStatus || null,
+          subscriptionExpiry: u.subscriptionExpiry || null, blocked: !!u.blocked,
+          createdAt: u.createdAt || null, lastChatDate: u.lastChatDate || null,
+          chatUsedToday: u.chatUsedToday || 0, chatUsedMonth: u.chatUsedMonth || 0,
+          documentUsedToday: u.documentUsedToday || 0, extraCredits: u.extraCredits || 0,
+          trialEndsAt: u.trialEndsAt || null, notes: u.notes || "",
+        }))});
+      }
+      const userAction = sub.match(/^users\/([^/]+)$/);
+      if ((method === "PATCH" || method === "PUT") && userAction) {
+        const patch: any = {};
+        if (body.plan !== undefined) patch.plan = String(body.plan);
+        if (body.blocked !== undefined) patch.blocked = !!body.blocked;
+        if (body.subscriptionStatus !== undefined) patch.subscriptionStatus = String(body.subscriptionStatus);
+        if (body.extraCredits !== undefined) patch.extraCredits = Number(body.extraCredits) || 0;
+        if (body.trialEndsAt !== undefined) patch.trialEndsAt = body.trialEndsAt;
+        if (body.notes !== undefined) patch.notes = String(body.notes);
+        if (body.subscriptionExpiry !== undefined) patch.subscriptionExpiry = body.subscriptionExpiry;
+        if (!Object.keys(patch).length) return err("Nothing to update", 400);
+        const ok = await fsPatch(env, token, `users/${userAction[1]}`, patch);
+        if (ok) await auditLog(env, token, user.email, "user.update", `${userAction[1]}: ${Object.keys(patch).join(",")}`);
+        return ok ? json({ success: true }) : err(rulesHint, 502);
+      }
+
+      if (method === "GET" && sub === "payments") {
+        return json({ success: true, payments: await fsList(env, token, "payments") });
+      }
+      if (method === "GET" && sub === "inquiries") {
+        const [demo, feedback] = await Promise.all([fsList(env, token, "demo_requests"), fsList(env, token, "training_feedback")]);
+        return json({ success: true, inquiries: demo, feedback,
+          note: demo.length ? undefined : "No demo/contact inquiries readable yet (none saved, or Firestore rules still block admin read of demo_requests)." });
+      }
+
+      if (method === "GET" && sub === "settings") {
+        return json({ success: true, settings: mergeSettings(await fsGet(env, token, "site_settings/config")) });
+      }
+      if ((method === "PUT" || method === "PATCH" || method === "POST") && sub === "settings") {
+        const current = mergeSettings(await fsGet(env, token, "site_settings/config"));
+        const incoming = body.settings || body;
+        const next = mergeSettings({ ...current, ...incoming,
+          announcement: { ...current.announcement, ...(incoming.announcement || {}) },
+          offerBanner: { ...current.offerBanner, ...(incoming.offerBanner || {}) },
+          features: { ...current.features, ...(incoming.features || {}) },
+          ai: { ...current.ai, ...(incoming.ai || {}) },
+          content: { ...current.content, ...(incoming.content || {}),
+            social: { ...current.content.social, ...((incoming.content || {}).social || {}) },
+            legalExtra: { ...current.content.legalExtra, ...((incoming.content || {}).legalExtra || {}) } },
+          site: { ...current.site, ...(incoming.site || {}) },
+          updatedAt: new Date().toISOString(), updatedBy: user.email });
+        const ok = await fsSet(env, token, "site_settings/config", next);
+        if (ok) { invalidateSettingsCache(); await auditLog(env, token, user.email, "settings.update", Object.keys(incoming).join(",")); }
+        return ok ? json({ success: true, settings: next }) : err(rulesHint, 502);
+      }
+
+      if (method === "GET" && sub === "coupons") return json({ success: true, coupons: await fsList(env, token, "coupons") });
+      if (method === "POST" && sub === "coupons") {
+        const code = String(body.code || "").trim().toUpperCase();
+        if (!code) return err("Coupon code is required", 400);
+        const discountType = body.discountType === "fixed" ? "fixed" : "percent";
+        const discountValue = Number(body.discountValue ?? body.discountPercent) || 0;
+        const data = {
+          code, discountPercent: discountType === "percent" ? discountValue : 0,
+          discountType, discountValue,
+          description: body.description || "", expiry: body.expiry || null, expiryDate: body.expiry || null,
+          usageLimit: body.usageLimit ? Number(body.usageLimit) : null, usedCount: 0,
+          applicablePlan: body.applicablePlan || "all",
+          active: body.active !== false, status: body.active === false ? "inactive" : "active",
+          createdAt: new Date().toISOString(), createdBy: user.email,
+        };
+        // Doc id = code, because the Billing page looks coupons up by code.
+        const ok = await fsSet(env, token, `coupons/${code}`, data);
+        if (ok) await auditLog(env, token, user.email, "coupon.create", code);
+        return ok ? json({ success: true, coupon: { id: code, ...data } }) : err(rulesHint, 502);
+      }
+      const couponAction = sub.match(/^coupons\/([^/]+)$/);
+      if ((method === "PATCH" || method === "PUT") && couponAction) {
+        const patch: any = {};
+        if (body.active !== undefined) patch.active = !!body.active;
+        if (body.discountPercent !== undefined) patch.discountPercent = Number(body.discountPercent) || 0;
+        if (body.expiry !== undefined) patch.expiry = body.expiry;
+        if (body.description !== undefined) patch.description = String(body.description);
+        if (body.usageLimit !== undefined) patch.usageLimit = body.usageLimit ? Number(body.usageLimit) : null;
+        if (body.applicablePlan !== undefined) patch.applicablePlan = String(body.applicablePlan);
+        if (body.discountType !== undefined) patch.discountType = String(body.discountType);
+        if (body.discountValue !== undefined) { patch.discountValue = Number(body.discountValue) || 0; patch.discountPercent = patch.discountValue; }
+        if (body.active !== undefined) patch.status = body.active ? "active" : "inactive";
+        if (body.expiry !== undefined) patch.expiryDate = body.expiry;
+        const ok = await fsPatch(env, token, `coupons/${couponAction[1]}`, patch);
+        if (ok) await auditLog(env, token, user.email, "coupon.update", couponAction[1]);
+        return ok ? json({ success: true }) : err(rulesHint, 502);
+      }
+      if (method === "DELETE" && couponAction) {
+        const ok = await fsDelete(env, token, `coupons/${couponAction[1]}`);
+        return ok ? json({ success: true }) : err(rulesHint, 502);
+      }
+
+      if (method === "GET" && sub === "offers") return json({ success: true, offers: await fsList(env, token, "offers") });
+      if (method === "POST" && sub === "offers") {
+        if (!body.title) return err("Offer/event title is required", 400);
+        const created = await fsCreate(env, token, "offers", {
+          title: String(body.title), message: body.message || "", couponCode: body.couponCode || "",
+          discountText: body.discountText || "", startsAt: body.startsAt || null, endsAt: body.endsAt || null,
+          active: body.active !== false, createdAt: new Date().toISOString(), createdBy: user.email,
+        });
+        return created ? json({ success: true, offer: created }) : err(rulesHint, 502);
+      }
+      const offerAction = sub.match(/^offers\/([^/]+)$/);
+      if ((method === "PATCH" || method === "PUT") && offerAction) {
+        const patch: any = {};
+        for (const k of ["title", "message", "couponCode", "discountText", "startsAt", "endsAt"]) if (body[k] !== undefined) patch[k] = body[k];
+        if (body.active !== undefined) patch.active = !!body.active;
+        const ok = await fsPatch(env, token, `offers/${offerAction[1]}`, patch);
+        return ok ? json({ success: true }) : err(rulesHint, 502);
+      }
+      if (method === "DELETE" && offerAction) {
+        const ok = await fsDelete(env, token, `offers/${offerAction[1]}`);
+        return ok ? json({ success: true }) : err(rulesHint, 502);
+      }
+
+
+      // ----- plans & pricing (Firestore plans collection; Billing page reads it) -----
+      if (method === "GET" && sub === "plans") {
+        const saved = await fsList(env, token, "plans");
+        return json({ success: true, plans: saved.length ? saved : DEFAULT_PLANS, seeded: saved.length > 0,
+          note: saved.length ? undefined : "Abhi default plans dikh rahe hain. Save karne par ye Firestore mein likh jayenge aur Billing page wahi padhega." });
+      }
+      if ((method === "PUT" || method === "POST") && sub === "plans") {
+        const plans = Array.isArray(body.plans) ? body.plans : [];
+        if (!plans.length) return err("plans array is required", 400);
+        let allOk = true;
+        for (const plan of plans) {
+          const id = String(plan.id || "").replace(/[^a-zA-Z0-9_-]/g, "") || `plan_${Date.now()}`;
+          const ok = await fsSet(env, token, `plans/${id}`, {
+            heading: String(plan.heading || ""), description: String(plan.description || ""),
+            monthlyPrice: Number(plan.monthlyPrice) || 0, yearlyPrice: Number(plan.yearlyPrice) || 0,
+            isFree: !!plan.isFree || Number(plan.monthlyPrice) === 0,
+            chatLimit: plan.chatLimit === undefined ? -1 : Number(plan.chatLimit),
+            docLimit: plan.docLimit === undefined ? -1 : Number(plan.docLimit),
+            featuresTitle: String(plan.featuresTitle || ""),
+            features: Array.isArray(plan.features) ? plan.features.map(String) : [],
+            updatedAt: new Date().toISOString(), updatedBy: user.email,
+          });
+          if (!ok) allOk = false;
+        }
+        if (allOk) await auditLog(env, token, user.email, "plans.update", plans.map((x: any) => x.id).join(","));
+        return allOk ? json({ success: true, plans: await fsList(env, token, "plans") }) : err(rulesHint, 502);
+      }
+
+      // ----- analytics -----
+      if (method === "GET" && sub === "analytics") {
+        const [users, payments, coupons, usage] = await Promise.all([
+          fsList(env, token, "users"), fsList(env, token, "payments"),
+          fsList(env, token, "coupons"), fsList(env, token, "usage_events"),
+        ]);
+        const day = (v: any) => { const t = v ? new Date(v) : null; return t && Number.isFinite(t.getTime()) ? t.toISOString().split("T")[0] : null; };
+        const last30: string[] = [];
+        for (let i = 29; i >= 0; i--) last30.push(new Date(Date.now() - i * 864e5).toISOString().split("T")[0]);
+        const signupMap: Record<string, number> = {}; const revenueMap: Record<string, number> = {};
+        for (const u of users) { const d = day(u.createdAt || u.created_at); if (d) signupMap[d] = (signupMap[d] || 0) + 1; }
+        for (const pay of payments) {
+          if (!["success", "paid", "captured", "completed"].includes(String(pay.status || "").toLowerCase())) continue;
+          const d = day(pay.createdAt || pay.created_at || pay.date); if (d) revenueMap[d] = (revenueMap[d] || 0) + (Number(pay.amount) || 0);
+        }
+        const planDistribution: Record<string, number> = {};
+        for (const u of users) { const k = String(u.plan || "Free"); planDistribution[k] = (planDistribution[k] || 0) + 1; }
+        const featureMap: Record<string, number> = {};
+        for (const e of usage) { const k = String(e.feature || "unknown"); featureMap[k] = (featureMap[k] || 0) + 1; }
+        return json({ success: true, analytics: {
+          signupsPerDay: last30.map((date) => ({ date, count: signupMap[date] || 0 })),
+          revenuePerDay: last30.map((date) => ({ date, amount: revenueMap[date] || 0 })),
+          planDistribution,
+          couponUsage: coupons.map((c: any) => ({ code: c.code || c.id, usedCount: Number(c.usedCount) || 0, usageLimit: c.usageLimit ?? null })),
+          featureUsage: Object.entries(featureMap).map(([feature, count]) => ({ feature, count })).sort((a, b) => b.count - a.count),
+          note: usage.length ? undefined : "Feature usage abhi khaali hai: usage events ab se record honge jab users site par pages kholenge. Signup dates user profile ke createdAt se aati hain.",
+        }});
+      }
+
+      // ----- payments: refund mark / note -----
+      const paymentAction = sub.match(/^payments\/([^/]+)$/);
+      if ((method === "PATCH" || method === "PUT") && paymentAction) {
+        const patch: any = {};
+        if (body.refundStatus !== undefined) patch.refundStatus = String(body.refundStatus);
+        if (body.adminNote !== undefined) patch.adminNote = String(body.adminNote);
+        if (body.status !== undefined) patch.status = String(body.status);
+        const ok = await fsPatch(env, token, `payments/${paymentAction[1]}`, patch);
+        if (ok) await auditLog(env, token, user.email, "payment.update", paymentAction[1]);
+        return ok ? json({ success: true }) : err(rulesHint, 502);
+      }
+
+      // ----- inquiries / feedback: status + reply note -----
+      const inquiryAction = sub.match(/^(inquiries|feedback)\/([^/]+)$/);
+      if ((method === "PATCH" || method === "PUT") && inquiryAction) {
+        const coll = inquiryAction[1] === "inquiries" ? "demo_requests" : "training_feedback";
+        const patch: any = {};
+        if (body.status !== undefined) patch.status = String(body.status);
+        if (body.replyNote !== undefined) patch.replyNote = String(body.replyNote);
+        patch.updatedAt = new Date().toISOString(); patch.updatedBy = user.email;
+        const ok = await fsPatch(env, token, `${coll}/${inquiryAction[2]}`, patch);
+        if (ok) await auditLog(env, token, user.email, `${inquiryAction[1]}.update`, inquiryAction[2]);
+        return ok ? json({ success: true }) : err(rulesHint, 502);
+      }
+
+      // ----- notifications to all users + email broadcast -----
+      if (method === "GET" && sub === "notifications") {
+        const all = await fsList(env, token, "notifications");
+        return json({ success: true, notifications: all.sort((a: any, b: any) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""))) });
+      }
+      if (method === "POST" && sub === "notifications") {
+        if (!body.title && !body.message) return err("title or message is required", 400);
+        const created = await fsCreate(env, token, "notifications", {
+          title: String(body.title || ""), message: String(body.message || ""),
+          active: body.active !== false, createdAt: new Date().toISOString(), createdBy: user.email,
+        });
+        if (created) await auditLog(env, token, user.email, "notification.create", String(body.title || "").slice(0, 80));
+        return created ? json({ success: true, notification: created }) : err(rulesHint, 502);
+      }
+      const notifAction = sub.match(/^notifications\/([^/]+)$/);
+      if ((method === "PATCH" || method === "PUT") && notifAction) {
+        const patch: any = {};
+        if (body.active !== undefined) patch.active = !!body.active;
+        if (body.title !== undefined) patch.title = String(body.title);
+        if (body.message !== undefined) patch.message = String(body.message);
+        const ok = await fsPatch(env, token, `notifications/${notifAction[1]}`, patch);
+        return ok ? json({ success: true }) : err(rulesHint, 502);
+      }
+      if (method === "DELETE" && notifAction) {
+        const ok = await fsDelete(env, token, `notifications/${notifAction[1]}`);
+        return ok ? json({ success: true }) : err(rulesHint, 502);
+      }
+      if (method === "POST" && sub === "broadcast") {
+        if (!env.RESEND_API_KEY) {
+          return json({ success: false, sent: 0,
+            error: "Email broadcast ke liye RESEND_API_KEY chahiye. Cloudflare mein key lagao, tabhi mail jayega. Site notification bina key ke bhi chalega." }, 501);
+        }
+        const users = await fsList(env, token, "users");
+        const emails = [...new Set(users.map((u: any) => u.email).filter(Boolean))].slice(0, 100);
+        if (!emails.length) return json({ success: false, sent: 0, error: "Koi user email nahi mila." }, 400);
+        const from = env.DEMO_EMAIL_FROM || "Legal Advisories <onboarding@resend.dev>";
+        const r = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
+          body: JSON.stringify({ from, to: [env.DEMO_EMAIL_TO || "legaladvisoriesofficial@gmail.com"], bcc: emails,
+            subject: String(body.subject || "Legal Advisories update"), text: String(body.message || "") }),
+        }).catch(() => null);
+        if (!r?.ok) return err("Resend ne mail reject kiya. Domain/key check karo.", 502);
+        await auditLog(env, token, user.email, "broadcast.email", `${emails.length} users: ${String(body.subject || "").slice(0, 80)}`);
+        return json({ success: true, sent: emails.length, note: emails.length >= 100 ? "Pehle 100 users ko bheja gaya (limit)." : undefined });
+      }
+
+      // ----- audit log + export -----
+      if (method === "GET" && sub === "audit") {
+        const all = await fsList(env, token, "admin_audit");
+        return json({ success: true, audit: all.sort((a: any, b: any) => String(b.at || "").localeCompare(String(a.at || ""))).slice(0, 200) });
+      }
+      if (method === "GET" && sub === "export") {
+        const [users, coupons, plans, offers, payments, inquiries] = await Promise.all([
+          fsList(env, token, "users"), fsList(env, token, "coupons"), fsList(env, token, "plans"),
+          fsList(env, token, "offers"), fsList(env, token, "payments"), fsList(env, token, "demo_requests"),
+        ]);
+        return json({ success: true, exportedAt: new Date().toISOString(),
+          settings: mergeSettings(await fsGet(env, token, "site_settings/config")),
+          users, coupons, plans: plans.length ? plans : DEFAULT_PLANS, offers, payments, inquiries });
+      }
+
+      return err(`No such admin route: ${method} /api/${path}`, 404);
     }
 
     // ----- payments: Razorpay -----
@@ -747,4 +1342,43 @@ User Query: "${body.query}"`;
   } catch (e: any) {
     return err(e?.message || "Internal server error", 500);
   }
+}
+
+// CORS for the SEPARATE admin portal (own repo/domain) calling this API.
+// Allowed origins: ADMIN_ORIGIN env (comma-separated) if set; otherwise the
+// expected admin Pages domain + local dev. Never "*" on admin endpoints.
+function corsOrigin(env: Env, origin: string | null): string | null {
+  if (!origin) return null;
+  const configured = (env.ADMIN_ORIGIN || "").split(",").map((o) => o.trim()).filter(Boolean);
+  const allowed = configured.length ? configured : [
+    "https://legal-advisories-admin.pages.dev",
+    "http://localhost:5173",
+    "http://localhost:4173",
+  ];
+  return allowed.includes(origin) ? origin : null;
+}
+
+export async function onRequest(ctx: Ctx): Promise<Response> {
+  const url = new URL(ctx.request.url);
+  const path = url.pathname.replace(/^\/api\/?/, "");
+  const needsCors = path.startsWith("admin/") || path === "site-settings" || path === "coupons/validate" || path === "notifications";
+  const origin = corsOrigin(ctx.env, ctx.request.headers.get("origin"));
+  if (needsCors && ctx.request.method.toUpperCase() === "OPTIONS") {
+    if (!origin) return new Response(null, { status: 403 });
+    return new Response(null, { status: 204, headers: {
+      "access-control-allow-origin": origin,
+      "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+      "access-control-allow-headers": "authorization, content-type",
+      "access-control-max-age": "86400",
+      "vary": "Origin",
+    }});
+  }
+  const res = await handleRequest(ctx);
+  if (needsCors && origin) {
+    const headers = new Headers(res.headers);
+    headers.set("access-control-allow-origin", origin);
+    headers.set("vary", "Origin");
+    return new Response(res.body, { status: res.status, headers });
+  }
+  return res;
 }
