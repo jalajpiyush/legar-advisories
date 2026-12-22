@@ -1,0 +1,385 @@
+.app-mark {
+  object-fit: contain;
+  flex: none;
+}
+.app-stack,
+.app-stack i,
+.app-ribbon,
+.app-ribbon > div,
+.app-ribbon a,
+.app-go,
+.badge-slot span,
+.app-finish a,
+.app-prompt span {
+  display: flex;
+  align-items: center;
+}
+.app-stack {
+  padding-left: 9px;
+}
+.app-stack i {
+  margin-left: -9px;
+  background: white;
+  border: 1px solid #e4e2df;
+  border-radius: 50%;
+  padding: 5px;
+  transition: translate 0.3s;
+}
+.app-stack img {
+  width: 20px;
+  height: 20px;
+}
+.app-stack:hover i:nth-child(odd) {
+  translate: 0 -3px;
+}
+.app-ribbon {
+  max-width: 800px;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 9% 91%, transparent);
+  margin: 86px auto 25px;
+  padding: 8px 0;
+}
+.app-ribbon > div {
+  flex: none;
+  animation: app-loop 29s linear infinite;
+}
+.app-ribbon:is(:hover, :focus-within) > div {
+  animation-play-state: paused;
+}
+.app-ribbon a {
+  font-size: 17px;
+  font-weight: 500;
+  gap: 9px;
+  padding: 0 24px;
+  white-space: nowrap;
+  letter-spacing: -0.55px;
+}
+.app-ribbon img {
+  width: 28px;
+  height: 28px;
+  transition: transform 0.3s;
+}
+.app-ribbon a:hover img {
+  transform: scale(1.18) rotate(-7deg);
+}
+@keyframes app-loop {
+  to {
+    transform: translateX(-100%);
+  }
+}
+.la .app-journey {
+  height: 490svh;
+  scroll-margin: 0;
+}
+.app-scene {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  overflow: clip;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  isolation: isolate;
+}
+.app-scene > div {
+  grid-area: 1/1;
+  width: 100%;
+  max-width: 100vw;
+}
+.app-scene h2 {
+  font:
+    400 clamp(38px, 5vw, 78px)/1.03 "Times New Roman",
+    serif;
+  letter-spacing: -0.035em;
+  margin: 0 auto 26px;
+}
+.app-copy p {
+  max-width: min(490px, 50vw);
+  margin: 0 auto 35px;
+  text-wrap: balance;
+}
+.app-go,
+.app-finish > a {
+  width: fit-content;
+  margin: auto;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 48px;
+  color: white;
+  background: #101010;
+  padding: 15px 25px;
+  box-shadow:
+    inset 0 0 0 1px #776c56,
+    0 0 0 3px #e2ded699,
+    0 9px 24px #30291a25;
+  transition: scale 0.25s;
+}
+.app-go:hover,
+.app-finish > a:hover {
+  scale: 1.04;
+}
+.app-scene .fly-field {
+  position: absolute;
+  inset: 0;
+  pointer-events: none !important;
+}
+.fly {
+  --x: 20;
+  --y: 22;
+  --s: 1;
+  position: absolute;
+  pointer-events: auto;
+  left: calc(var(--x) * 1%);
+  top: calc(var(--y) * 1%);
+  transform: translate(-50%, -50%)
+    translate(
+      calc((var(--x) - 50) * var(--z) * 1.1vw),
+      calc((var(--y) - 50) * var(--z) * 1.25svh)
+    )
+    scale(calc(var(--s) * (0.62 + 0.38 * var(--entry) + 1.5 * var(--z))));
+  will-change: transform;
+}
+.fly1 {
+  --x: 82;
+  --y: 25;
+  --s: 0.83;
+}
+.fly2 {
+  --x: 13;
+  --y: 55;
+  --s: 0.8;
+}
+.fly3 {
+  --x: 87;
+  --y: 57;
+  --s: 1.1;
+}
+.fly4 {
+  --x: 71;
+  --y: 81;
+  --s: 0.9;
+}
+.fly5 {
+  --x: 27;
+  --y: 82;
+  --s: 0.72;
+}
+.fly span {
+  width: clamp(58px, 6.4vw, 104px);
+  aspect-ratio: 1;
+  border: 1px solid #e9e7e2;
+  border-radius: 26%;
+  background: white;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 9px 30px #2d261307;
+  animation: bob 5s ease-in-out infinite alternate;
+  animation-delay: calc(var(--x) * -0.11s);
+  transition: scale 0.3s;
+}
+.fly span img {
+  width: 62%;
+  height: 62%;
+}
+.fly5 span {
+  background: #000;
+}
+.fly:hover span,
+.fly:focus-visible span {
+  scale: 1.19;
+}
+@keyframes bob {
+  from {
+    transform: translateY(-8px) rotate(-3deg);
+  }
+  to {
+    transform: translateY(8px) rotate(3deg);
+  }
+}
+.badge-slot {
+  display: inline-flex;
+  overflow: hidden;
+  border-radius: 60px;
+  background: #f0eee8;
+  align-items: center;
+  padding: 4px 17px 4px 5px;
+  max-width: 96%;
+}
+.badge-slot span {
+  font-size: clamp(19px, 2vw, 32px);
+  gap: 10px;
+  letter-spacing: -0.04em;
+  animation: app-roll 0.48s cubic-bezier(0.18, 0.8, 0.25, 1);
+}
+.badge-slot img {
+  background: white;
+  border-radius: 50%;
+  padding: 7px;
+  width: 1.95em;
+  height: 1.95em;
+}
+@keyframes app-roll {
+  from {
+    transform: translateY(105%);
+    opacity: 0;
+  }
+}
+.app-prompt {
+  width: min(90%, 620px);
+  margin: 42px auto 0;
+  background: linear-gradient(120deg, #30302f, #1a1a19);
+  color: white;
+  border-radius: 24px;
+  text-align: left;
+  padding: 18px;
+  box-shadow: 0 18px 55px #0003;
+  font-size: 16px;
+}
+.app-prompt i {
+  border-left: 2px solid white;
+  animation: blink 0.55s alternate infinite;
+}
+.app-prompt span {
+  margin-top: 18px;
+  gap: 12px;
+  color: #c9c8c5;
+  font-size: 13px;
+}
+.app-prompt svg {
+  width: 17px;
+}
+.app-prompt svg:nth-child(2) {
+  margin-left: auto;
+}
+.app-prompt svg:last-child {
+  background: #fffefa;
+  color: #111;
+  border-radius: 100%;
+  width: 32px;
+  height: 32px;
+  padding: 7px;
+}
+.app-finish > a {
+  padding: 7px 18px 7px 8px;
+  font-size: 17px;
+}
+.tools button .app-mark {
+  transition: transform 0.35s;
+}
+.tools button:hover .app-mark {
+  transform: translateY(-3px) rotate(-5deg);
+}
+.tools button[aria-pressed="true"] .app-mark {
+  background: white;
+  padding: 4px;
+  border-radius: 8px;
+  animation: app-roll 0.45s;
+}
+@media (max-width: 760px) {
+  .app-ribbon {
+    margin: 85px auto 18px;
+  }
+  .app-ribbon a {
+    font-size: 15px;
+    padding: 0 16px;
+  }
+  .app-scene h2 {
+    font-size: clamp(30px, 8vw, 44px);
+    margin-bottom: 20px;
+  }
+  .app-copy p {
+    max-width: min(83%, 390px);
+    font-size: 14px;
+    line-height: 1.5;
+    margin-bottom: 24px;
+  }
+  .fly span {
+    width: clamp(42px, 12vw, 59px);
+  }
+  .fly0 {
+    --x: 18;
+    --y: 23;
+  }
+  .fly1 {
+    --x: 78;
+    --y: 18;
+  }
+  .fly2 {
+    --x: 10;
+    --y: 70;
+  }
+  .fly3 {
+    --x: 88;
+    --y: 74;
+  }
+  .fly4 {
+    --x: 53;
+    --y: 86;
+  }
+  .fly5 {
+    --x: 46;
+    --y: 15;
+  }
+  .app-prompt {
+    font-size: 14px;
+  }
+  .app-go {
+    padding: 13px 18px;
+  }
+}
+@media (max-height: 600px) {
+  .app-scene h2 {
+    font-size: 28px;
+    margin-bottom: 12px;
+  }
+  .app-copy p {
+    margin-bottom: 15px;
+  }
+  .app-prompt {
+    margin-top: 16px;
+  }
+  .fly {
+    --y: 85;
+  }
+  .fly0,
+  .fly1 {
+    --y: 21;
+  }
+  .fly5,
+  .fly4 {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .la .app-journey {
+    height: auto;
+  }
+  .app-scene {
+    position: relative;
+    min-height: 620px;
+  }
+  .app-ribbon > div + div {
+    display: none;
+  }
+  .app-ribbon > div {
+    flex-wrap: wrap;
+    gap: 15px;
+    justify-content: center;
+    flex: 1;
+  }
+  .app-ribbon {
+    mask-image: none;
+  }
+  .tools button .app-mark {
+    animation: none !important;
+    transition: none;
+  }
+}
+.app-copy{pointer-events:none!important}
+.app-copy a{pointer-events:auto}
+.app-scene .fly-field{z-index:1}
+.fly span{animation-duration:3.2s}
+.fly span img{width:69%;height:69%}
+.app-prompt>div{min-height:3.2em}
+@media(max-width:760px){.fly span{width:clamp(45px,13vw,60px)}.app-prompt>div{min-height:4.65em}}
+@media(max-width:420px) and (max-height:700px){.fly2{--y:79}.fly3{--y:80}.fly5{display:none}.fly0,.fly1{--y:18}}

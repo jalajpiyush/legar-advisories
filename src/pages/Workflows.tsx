@@ -1,3 +1,4 @@
+import {prepareChat} from "../lib/chatSeed";
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, Wand2, Activity, Plus, FileText, ArrowRight, Network, X, CheckCircle2 } from 'lucide-react';
@@ -18,18 +19,20 @@ const workflows = [
   { id: 8, title: "Draft board resolutions", description: "Create standard board resolutions for routine corporate actions.", category: "Drafting", icon: Wand2, steps: 3, color: "text-purple-600", bg: "bg-purple-50" },
 ];
 
-export function Workflows() {
+export function Workflows({scope}:{scope:string}) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [workflowsList, setWorkflowsList] = useState(workflows);
+  const [workflowsList, setWorkflowsList] = useState(()=>{try{return [...JSON.parse(localStorage.getItem(scope)||"[]").map((x:any)=>({...x,icon:Plus})),...workflows]}catch{return workflows}});
 
   const [newTitle, setNewTitle] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [newCategory, setNewCategory] = useState("Drafting");
 
   const [selectedWorkflow, setSelectedWorkflow] = useState<any>(null);
-  const [workflowRunState, setWorkflowRunState] = useState<'idle' | 'running' | 'success'>('idle');
+  const [focus,setFocus]=useState("");
+  const [files,setFiles]=useState<File[]>([]);
+  const resetRun=()=>{setFocus("");setFiles([])};
 
   const filteredWorkflows = workflowsList.filter(w => {
     const matchesSearch = w.title.toLowerCase().includes(searchQuery.toLowerCase()) || w.description.toLowerCase().includes(searchQuery.toLowerCase());
@@ -43,7 +46,7 @@ export function Workflows() {
     const newWorkflow = {
       id: Date.now(),
       title: newTitle,
-      description: newDescription || "Custom workflow description goes here.",
+      description: newDescription || "Prepare a draft for review.",
       category: newCategory,
       icon: Plus, // Default icon
       steps: 1,
@@ -51,7 +54,9 @@ export function Workflows() {
       bg: "bg-blue-50"
     };
 
-    setWorkflowsList([newWorkflow, ...workflowsList]);
+    const all=[newWorkflow,...workflowsList];
+    try{localStorage.setItem(scope,JSON.stringify(all.filter(w=>w.id>8)))}catch{alert("Browser storage unavailable.");return}
+    setWorkflowsList(all);
     setNewTitle("");
     setNewDescription("");
     setNewCategory("Drafting");
@@ -65,7 +70,7 @@ export function Workflows() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 sm:mb-6 gap-4">
           <div>
             <motion.h1 layoutId="page-title" className="text-2xl font-serif text-gray-900 dark:text-neutral-100 mb-1">Workflows</motion.h1>
-            <motion.p layoutId="page-description" className="text-[14px] text-gray-500 dark:text-neutral-400">Automate complex legal tasks with multi-step AI agents.</motion.p>
+            <motion.p layoutId="page-description" className="text-[14px] text-gray-500 dark:text-neutral-400">Choose a task, add context and review the prompt in chat.</motion.p>
           </div>
           <button 
             onClick={() => setIsCreateModalOpen(true)}
@@ -94,7 +99,7 @@ export function Workflows() {
                 onClick={() => setSelectedCategory(category)}
                 className={`whitespace-nowrap px-3 py-1.5 rounded-full text-[13px] font-medium transition-colors ${
                   selectedCategory === category 
-                    ? "bg-gray-900 dark:bg-gray-100 text-white" 
+                    ? "bg-gray-900 dark:bg-gray-100 text-white dark:text-black"
                     : "bg-gray-50 dark:bg-neutral-900 text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800"
                 }`}
               >
@@ -113,8 +118,8 @@ export function Workflows() {
               const Icon = workflow.icon;
               return (
                 <div 
-                  key={workflow.id} 
-                  onClick={() => { setSelectedWorkflow(workflow); setWorkflowRunState('idle'); }}
+                  key={workflow.id} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.click()}}
+                  onClick={() => { setSelectedWorkflow(workflow); resetRun(); }}
                   className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800/80 rounded-2xl p-6 hover:shadow-md transition-all cursor-pointer group flex flex-col h-full"
                 >
                   <div className="flex items-start justify-between mb-4">
@@ -136,10 +141,10 @@ export function Workflows() {
                   
                   <div className="flex items-center justify-between pt-4 border-t border-gray-100 dark:border-neutral-800 mt-auto">
                     <div className="text-[13px] font-medium text-gray-500 dark:text-neutral-400">
-                      {workflow.steps} steps
+                      {workflow.category}
                     </div>
                     <div className="flex items-center gap-1 text-[13px] font-semibold text-gray-900 dark:text-neutral-100 opacity-0 group-hover:opacity-100 transition-opacity -translate-x-2 group-hover:translate-x-0 transform">
-                      Run workflow <ArrowRight className="w-4 h-4" />
+                      Prepare <ArrowRight className="w-4 h-4" />
                     </div>
                   </div>
                 </div>
@@ -160,7 +165,7 @@ export function Workflows() {
       {/* Run Workflow Modal */}
       {selectedWorkflow && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 sm:p-0">
-          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => { setSelectedWorkflow(null); setWorkflowRunState('idle'); }} />
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => { setSelectedWorkflow(null); resetRun(); }} />
           <div className="bg-white dark:bg-neutral-900 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden relative z-10 animate-in zoom-in-95 duration-200">
             <div className="flex items-center justify-between p-6 border-b border-gray-100 dark:border-neutral-800">
               <div className="flex items-center gap-3">
@@ -169,11 +174,11 @@ export function Workflows() {
                 </div>
                 <div>
                   <h2 className="text-lg font-semibold text-gray-900 dark:text-neutral-100">{selectedWorkflow.title}</h2>
-                  <p className="text-[14px] text-gray-500 dark:text-neutral-400">{selectedWorkflow.category} • {selectedWorkflow.steps} steps</p>
+                  <p className="text-[14px] text-gray-500 dark:text-neutral-400">{selectedWorkflow.category}</p>
                 </div>
               </div>
               <button 
-                onClick={() => { setSelectedWorkflow(null); setWorkflowRunState('idle'); }}
+                onClick={() => { setSelectedWorkflow(null); resetRun(); }}
                 className="p-2 text-gray-400 dark:text-neutral-500 hover:text-gray-900 dark:text-neutral-100 hover:bg-gray-100 dark:bg-neutral-800 rounded-lg transition-colors"
               >
                 <X className="w-5 h-5" />
@@ -181,79 +186,12 @@ export function Workflows() {
             </div>
             
             <div className="p-6">
-              {workflowRunState === 'idle' && (
-                <div className="space-y-5">
-                  <p className="text-[14px] text-gray-600 dark:text-neutral-400">{selectedWorkflow.description}</p>
-                  <div>
-                    <label className="block text-[13px] font-medium text-gray-700 dark:text-neutral-300 mb-2">Input Documents</label>
-                    <div className="border-2 border-dashed border-gray-200 dark:border-neutral-800 rounded-xl p-8 text-center hover:bg-gray-50 dark:bg-neutral-900 transition-colors cursor-pointer group">
-                      <FileText className="w-8 h-8 text-gray-400 dark:text-neutral-500 mx-auto mb-3 group-hover:text-blue-500 transition-colors" />
-                      <p className="text-[14px] font-medium text-gray-900 dark:text-neutral-100 mb-1">Click to upload or drag and drop</p>
-                      <p className="text-[13px] text-gray-500 dark:text-neutral-400">PDF, DOCX up to 10MB</p>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[13px] font-medium text-gray-700 dark:text-neutral-300 mb-1">Additional Instructions (Optional)</label>
-                    <textarea rows={2} placeholder="Any specific focus areas?" className="w-full px-3 py-2 border border-gray-200 dark:border-neutral-800 rounded-lg text-[14px] outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all custom-scrollbar"></textarea>
-                  </div>
-                </div>
-              )}
-              {workflowRunState === 'running' && (
-                <div className="py-12 flex flex-col items-center justify-center space-y-5 text-center">
-                  <div className="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-                  <div>
-                    <p className="text-[16px] font-medium text-gray-900 dark:text-neutral-100">Executing Workflow...</p>
-                    <p className="text-[14px] text-gray-500 dark:text-neutral-400 mt-1">Processing {selectedWorkflow.steps} steps sequentially.</p>
-                  </div>
-                </div>
-              )}
-              {workflowRunState === 'success' && (
-                <div className="py-12 flex flex-col items-center justify-center space-y-4 text-center">
-                  <div className="w-14 h-14 bg-green-100 rounded-full flex items-center justify-center text-green-600 mb-2">
-                    <CheckCircle2 className="w-7 h-7" />
-                  </div>
-                  <div>
-                    <p className="text-[18px] font-semibold text-gray-900 dark:text-neutral-100">Workflow Complete</p>
-                    <p className="text-[14px] text-gray-500 dark:text-neutral-400 mt-1">All {selectedWorkflow.steps} steps executed successfully.</p>
-                  </div>
-                </div>
-              )}
-            </div>
-            
-            <div className="p-6 border-t border-gray-100 dark:border-neutral-800 bg-gray-50 dark:bg-neutral-900 flex justify-end gap-3">
-              {workflowRunState === 'idle' && (
-                <>
-                  <button 
-                    onClick={() => { setSelectedWorkflow(null); setWorkflowRunState('idle'); }}
-                    className="px-4 py-2 bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 text-gray-700 dark:text-neutral-300 rounded-lg text-[14px] font-medium hover:bg-gray-50 dark:bg-neutral-900 transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button 
-                    onClick={() => {
-                      setWorkflowRunState('running');
-                      setTimeout(() => setWorkflowRunState('success'), 2000);
-                    }}
-                    className="px-4 py-2 bg-blue-600 text-white rounded-lg text-[14px] font-medium hover:bg-blue-700 transition-colors shadow-sm flex items-center gap-2"
-                  >
-                    Run Workflow <ArrowRight className="w-4 h-4" />
-                  </button>
-                </>
-              )}
-              {workflowRunState === 'running' && (
-                <button disabled className="px-4 py-2 bg-blue-300 text-white rounded-lg text-[14px] font-medium cursor-not-allowed flex items-center gap-2">
-                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                  Processing...
-                </button>
-              )}
-              {workflowRunState === 'success' && (
-                <button 
-                  onClick={() => { setSelectedWorkflow(null); setWorkflowRunState('idle'); }}
-                  className="px-4 py-2 bg-blue-600 text-white rounded-lg text-[14px] font-medium hover:bg-blue-700 transition-colors shadow-sm"
-                >
-                  View Results
-                </button>
-              )}
+              <div className="grid gap-4 text-sm">
+                <p>{selectedWorkflow.description}</p>
+                <label>Supporting files (optional)<input className="block w-full mt-2" multiple type="file" onChange={e=>setFiles(Array.from(e.target.files||[]))}/></label>
+                <label>Instructions<textarea value={focus} onChange={e=>setFocus(e.target.value)} className="block w-full p-3 rounded-xl border mt-2" placeholder="What should the review focus on?"/></label>
+                <button className="bg-black text-white p-3 rounded-full" onClick={()=>prepareChat([selectedWorkflow.title,selectedWorkflow.description,focus].filter(Boolean).join("\n"),files)}>Review in chat</button>
+              </div>
             </div>
           </div>
         </div>,

@@ -1,3 +1,4 @@
+import {prepareChat} from "../lib/chatSeed";
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -45,12 +46,6 @@ const aiActions = [
   { id: 'ai-draft', label: 'Draft Legal Notice', icon: Wand2, category: 'AI Actions' },
 ];
 
-const mockFiles = [
-  { id: 'f1', label: 'NDA_Template.pdf', icon: FileText, category: 'Files' },
-  { id: 'f2', label: 'Employment_Contract_2023.docx', icon: FileText, category: 'Files' },
-  { id: 'f3', label: 'Q3_Compliance_Report.pdf', icon: FileText, category: 'Files' },
-];
-
 export function CommandPalette({ onNavigate }: CommandPaletteProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -80,7 +75,7 @@ export function CommandPalette({ onNavigate }: CommandPaletteProps) {
     }
   }, [isOpen]);
 
-  const allItems = [...quickActions, ...pages, ...aiActions, ...mockFiles];
+  const allItems = [...quickActions, ...pages, ...aiActions];
   const filteredItems = query 
     ? allItems.filter(item => item.label.toLowerCase().includes(query.toLowerCase()))
     : allItems;
@@ -101,12 +96,10 @@ export function CommandPalette({ onNavigate }: CommandPaletteProps) {
     if (item.category === 'Pages') {
       onNavigate(item.id as PageId);
     } else if (item.category === 'AI Actions') {
-      // Typically you'd have a specific logic here, e.g., triggering a modal or navigating to a specific AI tool.
-      onNavigate('dashboard'); 
-      // Emulate dispatching a custom event that the dashboard could listen to
-      window.dispatchEvent(new CustomEvent('trigger-ai-action', { detail: item.id }));
-    } else if (item.category === 'Files') {
-      onNavigate('vault');
+      if(item.id==="ai-summarize"){onNavigate("document-analysis");return}
+      const prompt=item.id==="ai-review"?"Review the attached contract for risks and suggest revisions.":"Draft a legal notice for ";
+      if(document.body.dataset.page==="dashboard")window.dispatchEvent(new CustomEvent("use-template",{detail:{prompt}}));
+      else prepareChat(prompt);
     }
   };
 
@@ -154,7 +147,7 @@ export function CommandPalette({ onNavigate }: CommandPaletteProps) {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder="Search pages, files, or ask AI..."
+                  placeholder="Search pages and actions…"
                   className="flex-1 bg-transparent border-none outline-none text-[16px] text-gray-900 dark:text-neutral-100 placeholder:text-gray-400 dark:placeholder:text-neutral-500"
                 />
                 <div className="flex items-center gap-1.5 ml-3 shrink-0">

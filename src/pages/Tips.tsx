@@ -6,7 +6,7 @@ const tips = [
   { id: 1, title: "Optimize Your Prompts", category: "Best Practices", description: "Learn how to structure your prompts for more accurate and comprehensive legal analysis.", icon: Zap, color: "text-amber-500", bg: "bg-amber-50" },
   { id: 2, title: "Keyboard Shortcuts", category: "Productivity", description: "Speed up your workflow with these essential keyboard shortcuts for Legal Advisories.", icon: Target, color: "text-blue-500", bg: "bg-blue-50" },
   { id: 3, title: "Effective Document Comparison", category: "Review", description: "Discover the best techniques for comparing multiple versions of a contract.", icon: BookOpen, color: "text-purple-500", bg: "bg-purple-50" },
-  { id: 4, title: "Customizing Workflows", category: "Advanced", description: "Tailor the AI agents to match your firm's specific review protocols.", icon: Lightbulb, color: "text-emerald-500", bg: "bg-emerald-50" },
+  { id: 4, title: "Customizing Workflows", category: "Advanced", description: "Adapt reusable prompts to match your firm's specific review protocols.", icon: Lightbulb, color: "text-emerald-500", bg: "bg-emerald-50" },
 ];
 
 export function Tips() {
@@ -18,7 +18,7 @@ export function Tips() {
   );
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-neutral-900 pt-16 md:pt-0">
+    <div className="flex flex-col h-full bg-white dark:bg-neutral-900 ">
       {/* Header section */}
       <div className="px-8 py-6 border-b border-gray-100 dark:border-neutral-800 bg-white dark:bg-neutral-900 sticky top-0 z-10">
         <div className="flex items-center justify-between mb-6">
@@ -65,11 +65,14 @@ export function Tips() {
                     {tip.description}
                   </p>
                   
-                  <div className="flex items-center justify-end pt-4 border-t border-gray-100 dark:border-neutral-800 mt-auto">
-                    <div className="flex items-center gap-1 text-[13px] font-semibold text-blue-600 opacity-0 group-hover:opacity-100 transition-opacity transform group-hover:translate-x-0 -translate-x-2">
-                      Read tip <ChevronRight className="w-4 h-4" />
-                    </div>
-                  </div>
+                  <details><summary className="text-sm cursor-pointer">Read tip</summary>
+                    <p className="mt-3 text-sm">{[
+                      "Include the jurisdiction, the intended reader, key dates and desired output format. Ask the assistant to flag missing information.",
+                      "Use Shift + Enter for a new line. Type @ to select an app, use arrow keys to choose, then press Enter. Escape closes the picker.",
+                      "Attach both versions and identify which is newer. Ask for a table of changes with section references, then verify them against the originals.",
+                      "Open Workflows, choose Create workflow and enter reusable instructions. Add matter details before sending the prepared prompt."
+                    ][tip.id-1]}</p>
+                  </details>
                 </div>
               );
             })

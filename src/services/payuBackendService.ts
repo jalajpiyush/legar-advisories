@@ -103,8 +103,9 @@ export interface PayUBackendConfig {
 }
 
 export function getPayUConfig(origin?: string): PayUBackendConfig {
-  const merchantKey = process.env.PAYU_MERCHANT_KEY || "dummy_payu_key";
-  const merchantSalt = process.env.PAYU_MERCHANT_SALT || "dummy_payu_salt";
+  const merchantKey = process.env.PAYU_MERCHANT_KEY;
+  const merchantSalt = process.env.PAYU_MERCHANT_SALT;
+  if(!merchantKey || !merchantSalt) throw new Error("Payment service is not configured.");
   const baseUrl = process.env.PAYU_BASE_URL || 
     (process.env.PAYU_ENVIRONMENT === "production" ? "https://secure.payu.in" : "https://test.payu.in");
 

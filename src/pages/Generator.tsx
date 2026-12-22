@@ -74,11 +74,13 @@ export function Generator() {
         body: JSON.stringify({ prompt: aiPrompt, schema: selectedSchema })
       });
       const data = await res.json();
+      if(!res.ok||!data.extractedData)throw Error();
       if (data.extractedData) {
         setFormData(prev => ({ ...prev, ...data.extractedData }));
       }
     } catch (e) {
       console.error(e);
+      alert("No fields extracted. Complete them manually or retry later.");
     }
     setIsExtracting(false);
   };
@@ -95,9 +97,12 @@ export function Generator() {
         body: JSON.stringify({ schema: selectedSchema, formData })
       });
       const data = await res.json();
+      if(!res.ok||!data.document)throw Error();
       if (data.document) {
         setGeneratedContent(data.document);
-        // Save to Firestore
+        // Keep the generated draft available if storage fails.
+        try {
+        setStep(5);
         const docId = await saveGeneratedDocument(auth.currentUser.uid, {
           id: currentDocId || undefined,
           schemaId: selectedSchema.id,
@@ -107,7 +112,7 @@ export function Generator() {
           status: 'draft'
         });
         setCurrentDocId(docId);
-        setStep(5);
+        } catch {alert("Draft created, but cloud save failed. Download a copy.");}
       }
     } catch (e) {
       console.error(e);
@@ -206,10 +211,10 @@ export function Generator() {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {documents.map(doc => (
-                <div key={doc.id} onClick={() => handleResume(doc)} className="border border-gray-200 dark:border-neutral-800 p-5 rounded-xl hover:border-[#c6a87c] dark:hover:border-[#c6a87c] cursor-pointer transition-colors bg-white dark:bg-neutral-900 group">
+                <div key={doc.id} onClick={() => handleResume(doc)} className="border border-gray-200 dark:border-neutral-800 p-5 rounded-xl hover:border-[var(--ink)] dark:hover:border-[var(--ink)] cursor-pointer transition-colors bg-white dark:bg-neutral-900 group">
                   <div className="flex justify-between items-start mb-3">
-                    <div className="w-10 h-10 bg-gray-50 dark:bg-neutral-800 rounded-lg flex items-center justify-center group-hover:bg-[#c6a87c]/10 transition-colors">
-                      <FileCheck2 className="w-5 h-5 text-gray-600 dark:text-neutral-400 group-hover:text-[#c6a87c]" />
+                    <div className="w-10 h-10 bg-gray-50 dark:bg-neutral-800 rounded-lg flex items-center justify-center group-hover:bg-[var(--ink)]/10 transition-colors">
+                      <FileCheck2 className="w-5 h-5 text-gray-600 dark:text-neutral-400 group-hover:text-[var(--ink)]" />
                     </div>
                     <span className="text-xs font-medium px-2 py-1 bg-gray-100 dark:bg-neutral-800 text-gray-600 dark:text-neutral-400 rounded">v{doc.version}</span>
                   </div>
@@ -242,8 +247,8 @@ export function Generator() {
             { id: 4, label: 'Generate' },
             { id: 5, label: 'Preview' }
           ].map(s => (
-            <div key={s.id} className={`flex flex-col items-center gap-2 bg-white dark:bg-neutral-900 px-2 ${step === s.id ? 'text-[#c6a87c]' : step > s.id ? 'text-gray-900 dark:text-white' : 'text-gray-400'}`}>
-              <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold border-2 ${step === s.id ? 'border-[#c6a87c] bg-[#c6a87c]/10' : step > s.id ? 'border-gray-900 dark:border-white bg-gray-900 dark:bg-white text-white dark:text-black' : 'border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900'}`}>
+            <div key={s.id} className={`flex flex-col items-center gap-2 bg-white dark:bg-neutral-900 px-2 ${step === s.id ? 'text-[var(--ink)]' : step > s.id ? 'text-gray-900 dark:text-white' : 'text-gray-400'}`}>
+              <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold border-2 ${step === s.id ? 'border-[var(--ink)] bg-[var(--ink)]/10' : step > s.id ? 'border-gray-900 dark:border-white bg-gray-900 dark:bg-white text-white dark:text-black' : 'border-gray-200 dark:border-neutral-800 bg-white dark:bg-neutral-900'}`}>
                 {step > s.id ? <CheckCircle2 className="w-5 h-5" /> : s.id}
               </div>
               <span className="text-xs font-semibold uppercase tracking-wider">{s.label}</span>
@@ -258,8 +263,8 @@ export function Generator() {
             <h2 className="text-2xl font-serif text-gray-900 dark:text-white">Select Document Type</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {documentSchemas.map(schema => (
-                <div key={schema.id} onClick={() => { setSelectedSchema(schema); setStep(2); }} className="border border-gray-200 dark:border-neutral-800 p-5 rounded-xl hover:border-[#c6a87c] dark:hover:border-[#c6a87c] cursor-pointer transition-all hover:shadow-md bg-white dark:bg-neutral-900 group">
-                  <div className="text-xs font-semibold text-[#c6a87c] tracking-wider uppercase mb-2">{schema.category}</div>
+                <div key={schema.id} onClick={() => { setSelectedSchema(schema); setStep(2); }} className="border border-gray-200 dark:border-neutral-800 p-5 rounded-xl hover:border-[var(--ink)] dark:hover:border-[var(--ink)] cursor-pointer transition-all hover:shadow-md bg-white dark:bg-neutral-900 group">
+                  <div className="text-xs font-semibold text-[var(--ink)] tracking-wider uppercase mb-2">{schema.category}</div>
                   <h3 className="font-semibold text-gray-900 dark:text-white mb-2">{schema.title}</h3>
                   <p className="text-sm text-gray-500 dark:text-neutral-400 line-clamp-3">{schema.description}</p>
                 </div>
@@ -299,9 +304,9 @@ export function Generator() {
                           {field.label} {field.required && <span className="text-red-500">*</span>}
                         </label>
                         {field.type === 'textarea' ? (
-                          <textarea value={formData[field.id] || ''} onChange={e => { setFormData({...formData, [field.id]: e.target.value}); if (errors[field.id]) setErrors({...errors, [field.id]: ''}); }} placeholder={field.placeholder} className={`w-full bg-gray-50 dark:bg-neutral-800/50 border rounded-lg px-4 py-2.5 text-[14px] text-gray-900 dark:text-white focus:outline-none focus:ring-2 transition-all min-h-[100px] ${errors[field.id] ? 'border-red-500 focus:border-red-500 focus:ring-red-500/20' : 'border-gray-200 dark:border-neutral-800 focus:ring-[#c6a87c]/20 focus:border-[#c6a87c]'}`} />
+                          <textarea value={formData[field.id] || ''} onChange={e => { setFormData({...formData, [field.id]: e.target.value}); if (errors[field.id]) setErrors({...errors, [field.id]: ''}); }} placeholder={field.placeholder} className={`w-full bg-gray-50 dark:bg-neutral-800/50 border rounded-lg px-4 py-2.5 text-[14px] text-gray-900 dark:text-white focus:outline-none focus:ring-2 transition-all min-h-[100px] ${errors[field.id] ? 'border-red-500 focus:border-red-500 focus:ring-red-500/20' : 'border-gray-200 dark:border-neutral-800 focus:ring-[var(--ink)]/20 focus:border-[var(--ink)]'}`} />
                         ) : field.type === 'select' ? (
-                          <select value={formData[field.id] || ''} onChange={e => { setFormData({...formData, [field.id]: e.target.value}); if (errors[field.id]) setErrors({...errors, [field.id]: ''}); }} className={`w-full bg-gray-50 dark:bg-neutral-800/50 border rounded-lg px-4 py-2.5 text-[14px] text-gray-900 dark:text-white focus:outline-none focus:ring-2 transition-all ${errors[field.id] ? 'border-red-500 focus:border-red-500 focus:ring-red-500/20' : 'border-gray-200 dark:border-neutral-800 focus:ring-[#c6a87c]/20 focus:border-[#c6a87c]'}`}>
+                          <select value={formData[field.id] || ''} onChange={e => { setFormData({...formData, [field.id]: e.target.value}); if (errors[field.id]) setErrors({...errors, [field.id]: ''}); }} className={`w-full bg-gray-50 dark:bg-neutral-800/50 border rounded-lg px-4 py-2.5 text-[14px] text-gray-900 dark:text-white focus:outline-none focus:ring-2 transition-all ${errors[field.id] ? 'border-red-500 focus:border-red-500 focus:ring-red-500/20' : 'border-gray-200 dark:border-neutral-800 focus:ring-[var(--ink)]/20 focus:border-[var(--ink)]'}`}>
                             <option value="">Select option</option>
                             {field.options?.map(opt => <option key={opt} value={opt}>{opt}</option>)}
                           </select>
@@ -311,7 +316,7 @@ export function Generator() {
                             <button onClick={() => { setFormData({...formData, [field.id]: false}); if (errors[field.id]) setErrors({...errors, [field.id]: ''}); }} className={`px-4 py-1.5 rounded-md text-sm font-medium border ${formData[field.id] === false ? 'bg-black text-white border-black dark:bg-white dark:text-black dark:border-white' : 'bg-white text-gray-700 border-gray-200 dark:bg-neutral-900 dark:text-neutral-300 dark:border-neutral-800'} ${errors[field.id] ? 'border-red-500' : ''}`}>No</button>
                           </div>
                         ) : (
-                          <input type={field.type} value={formData[field.id] || ''} onChange={e => { setFormData({...formData, [field.id]: e.target.value}); if (errors[field.id]) setErrors({...errors, [field.id]: ''}); }} placeholder={field.placeholder} className={`w-full bg-gray-50 dark:bg-neutral-800/50 border rounded-lg px-4 py-2.5 text-[14px] text-gray-900 dark:text-white focus:outline-none focus:ring-2 transition-all ${errors[field.id] ? 'border-red-500 focus:border-red-500 focus:ring-red-500/20' : 'border-gray-200 dark:border-neutral-800 focus:ring-[#c6a87c]/20 focus:border-[#c6a87c]'}`} />
+                          <input type={field.type} value={formData[field.id] || ''} onChange={e => { setFormData({...formData, [field.id]: e.target.value}); if (errors[field.id]) setErrors({...errors, [field.id]: ''}); }} placeholder={field.placeholder} className={`w-full bg-gray-50 dark:bg-neutral-800/50 border rounded-lg px-4 py-2.5 text-[14px] text-gray-900 dark:text-white focus:outline-none focus:ring-2 transition-all ${errors[field.id] ? 'border-red-500 focus:border-red-500 focus:ring-red-500/20' : 'border-gray-200 dark:border-neutral-800 focus:ring-[var(--ink)]/20 focus:border-[var(--ink)]'}`} />
                         )}
                         {errors[field.id] && <p className="text-red-500 text-[12px] mt-1.5 font-medium animate-in fade-in">{errors[field.id]}</p>}
                       </div>
@@ -335,7 +340,7 @@ export function Generator() {
                 <h2 className="text-2xl font-serif text-gray-900 dark:text-white mb-2">Review Details</h2>
                 <p className="text-gray-500 dark:text-neutral-400">Verify your information before we generate the final document.</p>
               </div>
-              <button onClick={() => setStep(2)} className="text-sm font-medium text-[#c6a87c] hover:underline">Edit Details</button>
+              <button onClick={() => setStep(2)} className="text-sm font-medium text-[var(--ink)] hover:underline">Edit Details</button>
             </div>
 
             <div className="bg-gray-50 dark:bg-neutral-800/30 rounded-xl p-6 border border-gray-200 dark:border-neutral-800 space-y-6">
@@ -366,7 +371,7 @@ export function Generator() {
 
             <div className="pt-6 border-t border-gray-100 dark:border-neutral-800 flex justify-end gap-3">
               <button onClick={() => setStep(2)} className="px-6 py-2.5 rounded-lg text-[14px] font-semibold text-gray-600 hover:bg-gray-100 dark:text-neutral-400 dark:hover:bg-neutral-800 transition-colors">Back</button>
-              <button onClick={handleGenerate} className="bg-[#c6a87c] hover:bg-[#b5986c] text-white px-6 py-2.5 rounded-lg text-[14px] font-semibold transition-colors flex items-center gap-2 shadow-sm">
+              <button onClick={handleGenerate} className="bg-[var(--ink)] hover:bg-neutral-700 text-white px-6 py-2.5 rounded-lg text-[14px] font-semibold transition-colors flex items-center gap-2 shadow-sm">
                 <Sparkles className="w-4 h-4" /> Generate Document
               </button>
             </div>
@@ -375,7 +380,7 @@ export function Generator() {
 
         {step === 4 && (
           <div className="flex flex-col items-center justify-center py-20 text-center animate-in fade-in">
-            <Loader2 className="w-12 h-12 animate-spin text-[#c6a87c] mb-6" />
+            <Loader2 className="w-12 h-12 animate-spin text-[var(--ink)] mb-6" />
             <h2 className="text-2xl font-serif text-gray-900 dark:text-white mb-2">Drafting Document...</h2>
             <p className="text-gray-500 dark:text-neutral-400 max-w-sm mx-auto">
               Our AI is currently drafting your professional document based on your provided information. This will just take a moment.

@@ -6,6 +6,7 @@ export interface PageSEO {
 }
 
 export const PAGE_SEO_MAP: Record<string, PageSEO> = {
+  integrations:{title:"Integrations – Legal Advisories",description:"Prepare email, calendar and Word drafts.",canonical:"https://legaladvisories.in/integrations"},
   landing: {
     title: "Legal Advisories – AI-Powered Legal Research & Document Analysis",
     description: "Legal Advisories provides AI-powered legal research, legal document analysis and access to Indian laws and legal information.",

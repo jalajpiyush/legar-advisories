@@ -78,7 +78,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
     if (saved === "Light") return "Light";
     if (saved === "Dark") return "Dark";
     if (saved === "System" || saved === "System Default") return "System";
-    return "Dark";
+    return "Light";
   });
   
   const applyTheme = (newTheme: "System" | "Light" | "Dark") => {
@@ -111,7 +111,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     const handleMediaChange = (e: MediaQueryListEvent) => {
       const current = localStorage.getItem("legal_advisories_theme");
-      if (!current || current === "System" || current === "System Default") {
+      if (current === "System" || current === "System Default") {
         if (e.matches) {
           document.documentElement.classList.add("dark");
           document.documentElement.setAttribute("data-theme", "dark");
@@ -237,7 +237,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#f8f9fa] dark:bg-[#090a0d] pt-16 md:pt-0 overflow-y-auto">
+    <div className="flex flex-col h-full bg-[#f8f9fa] dark:bg-[#090a0d]  overflow-y-auto">
       <div className="max-w-[1100px] w-full mx-auto p-6 md:p-10 space-y-7">
         
         {/* Header section matching screenshot */}

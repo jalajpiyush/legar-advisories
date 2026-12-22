@@ -27,7 +27,7 @@ export function CaseDetail({ caseData, onBack }: { caseData: any, onBack: () => 
               <ArrowLeft className="w-5 h-5 text-gray-600 dark:text-neutral-400" />
             </button>
             <div>
-              <div className="text-sm font-semibold text-[#c6a87c] tracking-wider uppercase mb-1">CASE: {caseData.caseType || 'Matter'}</div>
+              <div className="text-sm font-semibold text-[var(--ink)] tracking-wider uppercase mb-1">CASE: {caseData.caseType || 'Matter'}</div>
               <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{caseData.title}</h1>
             </div>
           </div>
@@ -53,7 +53,7 @@ ${caseData.description || "No description provided."}`}
               className={cn(
                 "flex items-center gap-2 pb-3 border-b-2 text-[14px] font-medium transition-colors whitespace-nowrap",
                 activeTab === tab.name
-                  ? "border-[#c6a87c] text-[#c6a87c]"
+                  ? "border-[var(--ink)] text-[var(--ink)]"
                   : "border-transparent text-gray-500 hover:text-gray-700 dark:text-neutral-400 dark:hover:text-neutral-300"
               )}
             >
@@ -108,7 +108,7 @@ ${caseData.description || "No description provided."}`}
             <div className="bg-white dark:bg-neutral-900 rounded-xl border border-gray-200 dark:border-neutral-800 shadow-sm overflow-hidden flex flex-col h-[600px]">
               <div className="p-4 border-b border-gray-200 dark:border-neutral-800 flex justify-between items-center bg-gray-50 dark:bg-neutral-900">
                 <h3 className="font-semibold text-gray-900 dark:text-white">Case Documents</h3>
-                <button className="px-3 py-1.5 bg-[#c6a87c] text-white rounded-lg text-sm font-medium hover:bg-[#b5986c] transition-colors">
+                <button className="px-3 py-1.5 bg-[var(--ink)] text-white rounded-lg text-sm font-medium hover:bg-neutral-700 transition-colors">
                   Upload Document
                 </button>
               </div>
@@ -142,9 +142,9 @@ ${caseData.description || "No description provided."}`}
                   <input
                     type="text"
                     placeholder="Ask a question about this matter..."
-                    className="w-full bg-white dark:bg-neutral-900 border border-gray-300 dark:border-neutral-700 rounded-xl pl-4 pr-12 py-3 text-sm focus:outline-none focus:border-[#c6a87c] focus:ring-1 focus:ring-[#c6a87c] text-gray-900 dark:text-white"
+                    className="w-full bg-white dark:bg-neutral-900 border border-gray-300 dark:border-neutral-700 rounded-xl pl-4 pr-12 py-3 text-sm focus:outline-none focus:border-[var(--ink)] focus:ring-1 focus:ring-[var(--ink)] text-gray-900 dark:text-white"
                   />
-                  <button className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-[#c6a87c] text-white rounded-lg hover:bg-[#b5986c] transition-colors">
+                  <button className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-[var(--ink)] text-white rounded-lg hover:bg-neutral-700 transition-colors">
                     <ArrowLeft className="w-4 h-4 rotate-180" />
                   </button>
                 </div>

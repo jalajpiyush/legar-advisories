@@ -72,7 +72,7 @@ export function History({ onResume }: HistoryProps) {
   };
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-neutral-900 pt-16 md:pt-0">
+    <div className="flex flex-col h-full bg-white dark:bg-neutral-900 ">
       {/* Header section */}
       <div className="px-8 py-6 border-b border-gray-100 dark:border-neutral-800 bg-white dark:bg-neutral-900 sticky top-0 z-10">
         <div className="flex items-center justify-between mb-6">

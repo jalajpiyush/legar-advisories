@@ -7,6 +7,9 @@ interface ContactSalesProps {
 }
 
 export function ContactSales({ onBack }: ContactSalesProps) {
+  const param=new URLSearchParams(location.search).get('topic')||'demo'
+  const topics:Record<string,string>={demo:'Book a demo.',firm:'Discuss a partnership.',integration:'Suggest an integration.',referral:'Register referral interest.'}
+  const topic=Object.hasOwn(topics,param)?param:'demo'
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [formData, setFormData] = useState({
@@ -28,7 +31,7 @@ export function ContactSales({ onBack }: ContactSalesProps) {
     setError(null);
 
     // Manual validation to provide better feedback
-    if (!formData.first_name || !formData.last_name || !formData.email || !formData.company || !formData.org_type) {
+    if (!formData.first_name || !formData.last_name || !formData.email || !formData.company || !formData.job_title || !formData.org_type) {
       setError('Please fill in all required fields marked with *');
       return;
     }
@@ -36,17 +39,16 @@ export function ContactSales({ onBack }: ContactSalesProps) {
     setIsSubmitting(true);
 
     try {
-      console.log('Starting submission...', formData);
       
       // Call backend to handle both email sending and database storage
       const response = await fetch('/api/contact/demo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData)
+        body: JSON.stringify({...formData,topic})
       });
       
       if (!response.ok) {
-        throw new Error('Backend notification failed');
+        throw new Error("Please try again or email legaladvisoriesofficial@gmail.com.");
       }
 
       setIsSuccess(true);
@@ -66,10 +68,10 @@ export function ContactSales({ onBack }: ContactSalesProps) {
             <div className="w-9 h-9 bg-black rounded flex items-center justify-center">
               <span className="text-white font-serif text-[20px] font-bold">L</span>
             </div>
-            <div className="font-serif text-3xl font-medium tracking-tight text-black">Legal Advisories</div>
+            <div className="font-serif text-xl md:text-2xl font-medium tracking-tight text-black dark:text-white">Legal Advisories</div>
           </div>
           <button onClick={onBack} className="text-gray-500 dark:text-neutral-400 text-sm hover:text-gray-900 dark:text-neutral-100 transition-colors font-medium">
-            Back to full website
+            Back home
           </button>
         </div>
 
@@ -80,7 +82,7 @@ export function ContactSales({ onBack }: ContactSalesProps) {
             </div>
             <h1 className="text-4xl md:text-5xl font-serif text-gray-900 dark:text-neutral-100 tracking-tight">Request Received.</h1>
             <p className="text-xl text-gray-600 dark:text-neutral-400 leading-relaxed">
-              Thank you for your interest in Legal Advisories. A demo request has been sent to our sales team (legaladvisoriesofficial@gmail.com). We will get back to you shortly to schedule a session.
+              Thank you for your interest in Legal Advisories. Your request has been received.
             </p>
             <button 
               onClick={onBack}
@@ -102,20 +104,20 @@ export function ContactSales({ onBack }: ContactSalesProps) {
           <div className="w-9 h-9 bg-black rounded flex items-center justify-center">
             <span className="text-white font-serif text-[20px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>
           </div>
-          <div className="font-serif text-3xl font-medium tracking-tight text-black">Legal Advisories</div>
+          <div className="font-serif text-xl md:text-2xl font-medium tracking-tight text-black dark:text-white">Legal Advisories</div>
         </div>
         <button onClick={onBack} className="text-gray-500 dark:text-neutral-400 text-sm hover:text-gray-900 dark:text-neutral-100 transition-colors font-medium">
-          Back to full website
+          Back home
         </button>
       </div>
 
       <div className="w-full bg-white dark:bg-neutral-900 pt-40 pb-24 px-6 relative z-10">
         <div className="max-w-[900px] mx-auto">
-          <h1 className="text-[4rem] md:text-[5.5rem] font-serif text-gray-900 dark:text-neutral-100 leading-[1.05] tracking-tight mb-8">
-            See Why Top Legal Teams Use Legal Advisories.
+          <h1 className="text-[clamp(2.5rem,7vw,5.5rem)] font-serif text-gray-900 dark:text-neutral-100 leading-[1.05] tracking-tight mb-8">
+            {topics[topic]}
           </h1>
           <p className="text-[18px] md:text-[20px] text-gray-900 dark:text-neutral-100 font-normal leading-[1.5] mb-16 max-w-2xl">
-            Purpose built for the world's most demanding legal workflows. Book a demo to see Legal Advisories in action.
+            {topic==='demo'?'Tell us about your practice and which tasks you want to explore.':'Share your contact details so the team can follow up. Please leave out client information.'}
           </p>
 
         </div>
@@ -125,12 +127,12 @@ export function ContactSales({ onBack }: ContactSalesProps) {
       <div className="relative flex-1 flex flex-col justify-between">
         {/* Dark textured background image */}
         <div className="absolute inset-0 z-0 h-full w-full">
-          <div className="w-full h-full bg-[#1c1c1a]" style={{ backgroundImage: 'url("https://www.transparenttextures.com/patterns/stardust.png")' }}></div>
+          <div className="w-full h-full bg-neutral-950"></div>
         </div>
 
         <div className="relative z-10 w-full max-w-[900px] mx-auto px-6 mt-[-40px] pb-32">
           <div className="bg-white dark:bg-neutral-900 rounded-md p-8 md:p-12 shadow-2xl">
-            <form className="space-y-6" onSubmit={handleSubmit} noValidate>
+            <form className="space-y-6" onSubmit={handleSubmit}>
               {error && (
                 <div className="p-3 bg-red-50 border border-red-200 text-red-600 text-sm rounded-sm">
                   {error}
@@ -138,24 +140,24 @@ export function ContactSales({ onBack }: ContactSalesProps) {
               )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-2">
-                  <label className="text-[15px] text-gray-900 dark:text-neutral-100">First Name: *</label>
+                  <label htmlFor="first_name" className="text-[15px] text-gray-900 dark:text-neutral-100">First Name: *</label>
                   <input 
                     type="text" 
                     placeholder="First Name" 
                     className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors" 
                     required 
-                    value={formData.first_name}
+                    id="first_name" value={formData.first_name}
                     onChange={(e) => setFormData({...formData, first_name: e.target.value})}
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-[15px] text-gray-900 dark:text-neutral-100">Last Name: *</label>
+                  <label htmlFor="last_name" className="text-[15px] text-gray-900 dark:text-neutral-100">Last Name: *</label>
                   <input 
                     type="text" 
                     placeholder="Last Name" 
                     className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors" 
                     required 
-                    value={formData.last_name}
+                    id="last_name" value={formData.last_name}
                     onChange={(e) => setFormData({...formData, last_name: e.target.value})}
                   />
                 </div>
@@ -163,24 +165,24 @@ export function ContactSales({ onBack }: ContactSalesProps) {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-2">
-                  <label className="text-[15px] text-gray-900 dark:text-neutral-100">Business Email Address: *</label>
+                  <label htmlFor="email" className="text-[15px] text-gray-900 dark:text-neutral-100">Business Email Address: *</label>
                   <input 
                     type="email" 
                     placeholder="Business Email Address" 
                     className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors" 
                     required 
-                    value={formData.email}
+                    id="email" value={formData.email}
                     onChange={(e) => setFormData({...formData, email: e.target.value})}
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-[15px] text-gray-900 dark:text-neutral-100">Company Name: *</label>
+                  <label htmlFor="company" className="text-[15px] text-gray-900 dark:text-neutral-100">Company Name: *</label>
                   <input 
                     type="text" 
                     placeholder="Company Name" 
                     className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors" 
                     required 
-                    value={formData.company}
+                    id="company" value={formData.company}
                     onChange={(e) => setFormData({...formData, company: e.target.value})}
                   />
                 </div>
@@ -188,35 +190,35 @@ export function ContactSales({ onBack }: ContactSalesProps) {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-2">
-                  <label className="text-[15px] text-gray-900 dark:text-neutral-100">Job Title: *</label>
+                  <label htmlFor="job_title" className="text-[15px] text-gray-900 dark:text-neutral-100">Job Title: *</label>
                   <input 
                     type="text" 
                     placeholder="Job Title" 
                     className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors" 
                     required 
-                    value={formData.job_title}
+                    id="job_title" value={formData.job_title}
                     onChange={(e) => setFormData({...formData, job_title: e.target.value})}
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-[15px] text-gray-900 dark:text-neutral-100">Phone Number:</label>
+                  <label htmlFor="phone" className="text-[15px] text-gray-900 dark:text-neutral-100">Phone Number:</label>
                   <input 
                     type="tel" 
                     placeholder="Phone Number" 
                     className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors" 
-                    value={formData.phone}
+                    id="phone" value={formData.phone}
                     onChange={(e) => setFormData({...formData, phone: e.target.value})}
                   />
                 </div>
               </div>
 
               <div className="space-y-2">
-                <label className="text-[15px] text-gray-900 dark:text-neutral-100">Organization Type: *</label>
+                <label htmlFor="org_type" className="text-[15px] text-gray-900 dark:text-neutral-100">Organization Type: *</label>
                 <div className="relative">
                   <select 
                     className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors appearance-none bg-white dark:bg-neutral-900 text-gray-900 dark:text-neutral-100" 
                     required
-                    value={formData.org_type}
+                    id="org_type" value={formData.org_type}
                     onChange={(e) => setFormData({...formData, org_type: e.target.value})}
                   >
                     <option value="">Select...</option>
@@ -231,12 +233,12 @@ export function ContactSales({ onBack }: ContactSalesProps) {
               </div>
 
               <div className="space-y-2">
-                <label className="text-[15px] text-gray-900 dark:text-neutral-100">Country: *</label>
+                <label htmlFor="country" className="text-[15px] text-gray-900 dark:text-neutral-100">Country: *</label>
                 <div className="relative">
                   <select 
                     className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors appearance-none bg-white dark:bg-neutral-900 text-gray-900 dark:text-neutral-100" 
                     required 
-                    defaultValue="India"
+                    id="country" defaultValue="India"
                     onChange={(e) => setFormData({...formData, country: e.target.value})}
                   >
                     <option value="India">India</option>
@@ -252,11 +254,11 @@ export function ContactSales({ onBack }: ContactSalesProps) {
                   <input 
                     type="checkbox" 
                     className="w-4 h-4 border-gray-300 dark:border-neutral-700 rounded-sm text-black focus:ring-black accent-black" 
-                    checked={formData.marketing_opt_in}
+                    id="marketing_opt_in" checked={formData.marketing_opt_in}
                     onChange={(e) => setFormData({...formData, marketing_opt_in: e.target.checked})}
                   />
                 </div>
-                <label className="text-[15px] text-gray-800 dark:text-neutral-200 leading-snug font-light">
+                <label htmlFor="marketing_opt_in" className="text-[15px] text-gray-800 dark:text-neutral-200 leading-snug font-light">
                   Yes, I would like to receive marketing communications regarding Legal Advisories' products, services, and events. I can unsubscribe at any time
                 </label>
               </div>
@@ -275,18 +277,11 @@ export function ContactSales({ onBack }: ContactSalesProps) {
 
           <div className="text-center mt-12">
             <p className="text-[#a3a3a3] text-[14px]">
-              For details about how we collect, use, and protect your information, please see our <a href="#" className="underline hover:text-white transition-colors">privacy policy</a>.
+              For details about how we collect, use, and protect your information, please see our <a href="/privacy-policy" className="underline hover:text-white transition-colors">privacy policy</a>.
             </p>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-neutral-900 py-6 w-full relative z-10 mt-auto">
-          <div className="max-w-[900px] mx-auto px-6 flex justify-center gap-4 text-[14px] text-gray-500 dark:text-neutral-400 font-medium">
-            <a href="#" className="hover:text-gray-900 dark:text-neutral-100 transition-colors">Security</a>
-            <a href="#" className="hover:text-gray-900 dark:text-neutral-100 transition-colors">Legal</a>
-            <span className="text-gray-400 dark:text-neutral-500">© 2026 Legal Advisories Corporation</span>
-          </div>
-        </div>
 
       </div>
     </div>

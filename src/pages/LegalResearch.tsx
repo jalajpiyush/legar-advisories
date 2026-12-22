@@ -4,7 +4,14 @@ import ReactMarkdown from 'react-markdown';
 import { auth } from '../lib/auth';
 import { motion } from "motion/react";
 
-export function LegalResearch() {
+export function LegalResearch({scope}:{scope:string}) {
+  const [reports,remember]=useState<{query:string;result:string}[]>(()=>{try{return JSON.parse(localStorage.getItem(scope)||"[]")}catch{return []}});
+  const [failure,warn]=useState("");
+  function save(){
+    if(!result)return;
+    const next=[{query,result},...reports.filter(r=>r.result!==result)];
+    try{localStorage.setItem(scope,JSON.stringify(next));remember(next)}catch{warn("Could not save in browser storage.")}
+  }
   const [activeTab, setActiveTab] = useState<'ai' | 'acts' | 'cases' | 'updates'>('ai');
   const [query, setQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -14,7 +21,7 @@ export function LegalResearch() {
     e.preventDefault();
     if (!query.trim()) return;
     
-    setIsLoading(true);
+    warn("");setIsLoading(true);
     setResult(null);
     try {
       const token = await auth.currentUser?.getIdToken();
@@ -29,13 +36,13 @@ export function LegalResearch() {
       
       if (res.ok) {
         const data = await res.json();
-        setResult(data.result);
+        if(!data.result)throw Error();setResult(data.result);
       } else {
-        setResult("Error performing research. Please try again.");
+        warn("Research unavailable. Please retry later.");
       }
     } catch (err) {
       console.error(err);
-      setResult("An error occurred during research.");
+      warn("Could not reach the research service.");
     } finally {
       setIsLoading(false);
     }
@@ -52,13 +59,13 @@ export function LegalResearch() {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 max-w-7xl mx-auto w-full">
           <div>
             <motion.h1 layoutId="page-title" className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white flex items-center gap-2">
-              <Scale className="h-6 w-6 text-[#c6a87c]" />
+              <Scale className="h-6 w-6 text-[var(--ink)]" />
               Legal Advisories Research
             </motion.h1>
             <motion.p layoutId="page-description" className="mt-1 text-sm text-neutral-500">Search laws, analyze cases, and generate comprehensive research reports.</motion.p>
           </div>
           
-          <div className="flex bg-neutral-100 p-1 rounded-lg dark:bg-neutral-800">
+          <div className="flex flex-wrap bg-neutral-100 p-1 rounded-lg dark:bg-neutral-800">
             <button
               onClick={() => setActiveTab('ai')}
               className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-md transition-colors ${activeTab === 'ai' ? 'bg-white dark:bg-neutral-900 text-neutral-900 shadow-sm dark:bg-neutral-700 dark:text-white' : 'text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'}`}
@@ -101,12 +108,12 @@ export function LegalResearch() {
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                       placeholder="E.g., Can an employer terminate an employee without notice under Indian labor laws?"
-                      className="w-full h-32 rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-sm text-neutral-900 outline-none focus:border-[#c6a87c] focus:ring-1 focus:ring-[#c6a87c] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white resize-none"
+                      className="w-full h-32 rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-sm text-neutral-900 outline-none focus:border-[var(--ink)] focus:ring-1 focus:ring-[var(--ink)] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white resize-none"
                     />
                     <button
                       type="submit"
                       disabled={isLoading || !query.trim()}
-                      className="flex items-center justify-center gap-2 rounded-xl bg-[#c6a87c] px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-[#b5986c] disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="flex items-center justify-center gap-2 rounded-xl bg-[var(--ink)] px-4 py-3 text-sm font-medium text-white transition-colors hover:bg-neutral-700 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
                       Generate Research Report
@@ -116,13 +123,13 @@ export function LegalResearch() {
                 
                 <div className="bg-white dark:bg-neutral-900 p-5 rounded-2xl border border-neutral-200 shadow-sm dark:bg-neutral-900 dark:border-neutral-800 flex-1">
                   <h3 className="text-sm font-semibold text-neutral-900 dark:text-white mb-3 flex items-center gap-2">
-                    <Bookmark className="h-4 w-4 text-[#c6a87c]" />
+                    <Bookmark className="h-4 w-4 text-[var(--ink)]" />
                     Saved Research
                   </h3>
-                  <div className="flex flex-col items-center justify-center h-40 text-center">
+                  {reports.length>0 ? reports.map((r,i)=><button className="block py-2 text-left" key={i} onClick={()=>{setQuery(r.query);setResult(r.result);warn("")}}>{r.query}</button>) : <div className="flex flex-col items-center justify-center h-40 text-center">
                     <FileText className="h-8 w-8 text-neutral-300 mb-2" />
                     <p className="text-sm text-neutral-500">No saved reports yet.</p>
-                  </div>
+                  </div>}
                 </div>
               </div>
 
@@ -134,17 +141,19 @@ export function LegalResearch() {
                       <FileText className="h-5 w-5 text-neutral-400" />
                       Research Report
                     </h2>
+                    {result && <button onClick={save}>Save locally</button>}
                     {result && (
-                      <button onClick={handlePrint} className="flex items-center gap-1.5 text-sm font-medium text-[#c6a87c] hover:text-[#b5986c] transition-colors bg-[#c6a87c]/10 px-3 py-1.5 rounded-lg">
+                      <button onClick={handlePrint} className="flex items-center gap-1.5 text-sm font-medium text-[var(--ink)] hover:text-[#b5986c] transition-colors bg-[var(--ink)]/10 px-3 py-1.5 rounded-lg">
                         <FileDown className="h-4 w-4" /> Export PDF
                       </button>
                     )}
                   </div>
                   <div className="p-6 md:p-8 overflow-y-auto flex-1 print:p-0">
-                    {!result && !isLoading && (
+                    {failure && <p role="alert">{failure}</p>}
+                    {!failure && !result && !isLoading && (
                       <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto">
-                        <div className="w-16 h-16 bg-[#c6a87c]/10 rounded-2xl flex items-center justify-center mb-4">
-                          <Scale className="h-8 w-8 text-[#c6a87c]" />
+                        <div className="w-16 h-16 bg-[var(--ink)]/10 rounded-2xl flex items-center justify-center mb-4">
+                          <Scale className="h-8 w-8 text-[var(--ink)]" />
                         </div>
                         <h3 className="text-lg font-semibold text-neutral-900 dark:text-white mb-2">Smart Legal Research</h3>
                         <p className="text-sm text-neutral-500">
@@ -155,13 +164,13 @@ export function LegalResearch() {
                     
                     {isLoading && (
                       <div className="h-full flex flex-col items-center justify-center">
-                        <Loader2 className="h-8 w-8 animate-spin text-[#c6a87c] mb-4" />
+                        <Loader2 className="h-8 w-8 animate-spin text-[var(--ink)] mb-4" />
                         <p className="text-sm font-medium text-neutral-600 animate-pulse">Analyzing laws and judgments...</p>
                       </div>
                     )}
 
                     {result && (
-                      <div className="prose prose-neutral dark:prose-invert max-w-none prose-headings:font-serif prose-headings:text-[#c6a87c] prose-h2:border-b prose-h2:border-neutral-100 prose-h2:pb-2">
+                      <div className="prose prose-neutral dark:prose-invert max-w-none prose-headings:font-serif prose-headings:text-[var(--ink)] prose-h2:border-b prose-h2:border-neutral-100 prose-h2:pb-2">
                         <ReactMarkdown>{result}</ReactMarkdown>
                       </div>
                     )}
@@ -171,65 +180,11 @@ export function LegalResearch() {
             </div>
           )}
 
-          {activeTab === 'acts' && (
-            <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 shadow-sm p-6 dark:bg-neutral-900 dark:border-neutral-800 min-h-full">
-              <div className="flex items-center justify-between mb-6">
-                <h2 className="text-xl font-bold text-neutral-900 dark:text-white">Bare Acts Library</h2>
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-400" />
-                  <input type="text" placeholder="Search acts..." className="pl-9 pr-4 py-2 bg-neutral-50 border border-neutral-200 rounded-lg text-sm focus:outline-none focus:border-[#c6a87c] focus:ring-1 focus:ring-[#c6a87c] w-64" />
-                </div>
-              </div>
-              
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {['Constitution of India', 'Bharatiya Nyaya Sanhita (BNS)', 'Bharatiya Nagarik Suraksha Sanhita (BNSS)', 'Bharatiya Sakshya Adhiniyam (BSA)', 'Indian Contract Act, 1872', 'Companies Act, 2013', 'Consumer Protection Act, 2019', 'Digital Personal Data Protection Act, 2023', 'Income Tax Act, 1961'].map(act => (
-                  <div key={act} className="group flex items-start gap-4 p-4 rounded-xl border border-neutral-100 hover:border-[#c6a87c]/30 hover:shadow-sm transition-all cursor-pointer bg-neutral-50/50">
-                    <div className="bg-white dark:bg-neutral-900 p-2.5 rounded-lg shadow-sm border border-neutral-100 text-[#c6a87c]">
-                      <BookOpen className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold text-neutral-900 text-sm mb-1 group-hover:text-[#c6a87c] transition-colors">{act}</h3>
-                      <p className="text-xs text-neutral-500 flex items-center gap-1">Read full act <ChevronRight className="h-3 w-3" /></p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'cases' && (
-             <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 shadow-sm p-6 dark:bg-neutral-900 dark:border-neutral-800 min-h-full flex flex-col items-center justify-center text-center">
-                <Library className="h-12 w-12 text-neutral-300 mb-4" />
-                <h2 className="text-xl font-bold text-neutral-900 dark:text-white mb-2">Case Law Database</h2>
-                <p className="text-neutral-500 max-w-md">Search across Supreme Court, High Court, and Tribunal orders. Full case law integration is coming in the next update.</p>
-             </div>
-          )}
-
-          {activeTab === 'updates' && (
-             <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 shadow-sm p-6 dark:bg-neutral-900 dark:border-neutral-800 min-h-full">
-                <h2 className="text-xl font-bold text-neutral-900 dark:text-white mb-6">Recent Legal Updates</h2>
-                <div className="space-y-4 max-w-3xl">
-                  {[
-                    { title: "Supreme Court Guidelines on Bail under BNSS", date: "July 24, 2026", type: "Judgment" },
-                    { title: "New Amendments to DPDP Act Rules Published", date: "July 22, 2026", type: "Notification" },
-                    { title: "Clarification on GST for Software Services", date: "July 18, 2026", type: "Circular" }
-                  ].map((update, i) => (
-                    <div key={i} className="flex gap-4 p-4 rounded-xl border border-neutral-100 hover:bg-neutral-50 cursor-pointer transition-colors">
-                      <div className="w-12 h-12 rounded-full bg-blue-50 flex items-center justify-center shrink-0">
-                        <Bell className="h-5 w-5 text-blue-600" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="text-xs font-semibold px-2 py-0.5 rounded bg-neutral-100 text-neutral-600 uppercase tracking-wider">{update.type}</span>
-                          <span className="text-xs text-neutral-400">{update.date}</span>
-                        </div>
-                        <h3 className="font-medium text-neutral-900">{update.title}</h3>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-             </div>
-          )}
+          {activeTab!=="ai" && <div className="desk-card">
+            <h2>{activeTab==="acts"?"Bare Acts":activeTab==="cases"?"Case law":"Legal updates"}</h2>
+            <p>Search the official source in a new tab.</p>
+            <a className="underline" target="_blank" rel="noopener noreferrer" href={activeTab==="acts"?"https://www.indiacode.nic.in/":activeTab==="cases"?"https://www.sci.gov.in/":"https://egazette.gov.in/"}>{activeTab==="acts"?"India Code":activeTab==="cases"?"Supreme Court of India":"Gazette of India"} ↗</a>
+          </div>}
         </div>
       </div>
     </div>

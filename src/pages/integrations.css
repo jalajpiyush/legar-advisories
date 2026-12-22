@@ -1,0 +1,152 @@
+.connections {
+  background: #fffefa;
+  color: #111;
+  min-height: 100dvh;
+  color-scheme: light;
+  font:
+    14px/1.6 Inter,
+    Arial,
+    sans-serif;
+}
+.connect-wrap {
+  max-width: 940px;
+  padding: 28px 5% 90px;
+  margin: auto;
+  position: relative;
+  box-sizing: content-box;
+}
+.connections button,
+.connections a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+.connections .la-brand {
+  position: absolute;
+  top: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 22px;
+}
+.connections h1,
+.connections h2 {
+  font:
+    normal clamp(42px, 6vw, 70px)/1 Georgia,
+    serif;
+  text-align: center;
+  letter-spacing: -0.04em;
+  margin: 70px 0 16px;
+}
+.connections p {
+  text-align: center;
+  color: #555;
+  text-wrap: balance;
+}
+.tools {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 38px 0 20px;
+}
+.tools button,
+.connections form {
+  padding: 22px;
+  border: 1px solid #dededb;
+  border-radius: 22px;
+  text-align: left;
+  background: white;
+}
+.tools button {
+  font-weight: 600;
+  transition: 0.2s;
+  gap: 14px;
+}
+.tools button:hover {
+  transform: translateY(-2px);
+  border-color: black;
+}
+.tools button[aria-pressed="true"],
+.connections button[type="submit"] {
+  background: #101010;
+  color: white;
+}
+.tools small {
+  display: block;
+  font-weight: 400;
+  opacity: 0.8;
+}
+.connections form {
+  padding: clamp(18px, 4vw, 44px);
+}
+.connections h2 {
+  margin: 0;
+  text-align: left;
+  font-size: 34px;
+}
+.connections label {
+  display: block;
+  margin: 18px 0;
+  font-weight: 500;
+}
+.connections :is(input, textarea) {
+  display: block;
+  padding: 12px 16px;
+  background: #faf9f6;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #dededb;
+  border-radius: 14px;
+  margin-top: 6px;
+  font-weight: 400;
+}
+.connections form p {
+  text-align: left;
+  font-size: 13px;
+  margin-bottom: 18px;
+}
+.connections button[type="submit"] {
+  border-radius: 40px;
+  padding: 12px 22px;
+}
+.connections [role="status"] {
+  margin-top: 10px;
+}
+@media (max-width: 740px) {
+  .tools {
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+  }
+  .tools button {
+    padding: 13px 9px;
+    flex-direction: column;
+    text-align: center;
+    font-size: 13px;
+  }
+  .connections .la-brand {
+    left: auto;
+    right: 5%;
+    transform: none;
+  }
+}
+.handoff{width:min(94vw,1010px);max-width:none;max-height:92dvh;margin:auto;border-radius:26px;overscroll-behavior:contain}
+.handoff::backdrop{background:#0007;backdrop-filter:blur(6px)}
+.handoff .connections{min-height:0}
+.handoff .connections h1{margin-top:32px}
+.handoff .connections .la-brand{pointer-events:none}
+.connections select{margin-left:12px;padding:6px;border:1px solid #ddd;border-radius:9px}
+.handoff{width:min(94vw,680px)}
+.handoff .connect-wrap{padding:20px 5% 22px}
+.handoff .connections .la-brand{top:20px;font-size:16px}
+.handoff .connections h1,.handoff .connections h1+p{display:none}
+.handoff .tools{margin:20px 0 12px;gap:6px;grid-template-columns:repeat(3,1fr)}
+.handoff .tools button{padding:11px 9px;gap:7px;font-size:12px;border-radius:12px}
+.handoff .tools button :is(img,svg){width:19px;height:19px}
+.handoff .tools small{display:none}
+.handoff form{padding:18px}
+.handoff h2{font-size:25px}
+.handoff label{margin:10px 0}
+.handoff .connections :is(input,textarea){padding:8px 12px;margin-top:3px;border-radius:10px}
+.handoff textarea{height:115px;resize:vertical}
+.handoff[open]{animation:chat-rise .2s ease-out}
+@media(max-width:460px){.handoff .tools button{font-size:11px;padding:9px 2px}}

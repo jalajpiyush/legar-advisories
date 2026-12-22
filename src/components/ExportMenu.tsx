@@ -120,6 +120,7 @@ export function ExportMenu({ title, content, className, align = 'right', buttonV
           
           <div className="h-px bg-gray-100 dark:bg-neutral-800 my-1"></div>
           
+          <button className="w-full flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-gray-100 dark:hover:bg-neutral-800" onClick={()=>{setIsOpen(false);window.dispatchEvent(new CustomEvent('navigate',{detail:{page:'integrations',draft:{title,content}}}))}}><FileText size={16}/>Integrations</button>
           <button onClick={() => handleExport('copy')} className="w-full text-left px-4 py-2.5 text-sm text-gray-700 dark:text-neutral-200 hover:bg-gray-50 dark:hover:bg-neutral-800 flex items-center gap-3 transition-colors">
             {isCopied ? <Check className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4 text-gray-500" />} 
             {isCopied ? 'Copied!' : 'Copy to clipboard'}

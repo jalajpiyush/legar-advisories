@@ -22,16 +22,19 @@ export function DocumentAnalysis() {
   
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    
-    setFile(files[0]);
+  const [failure,setFailure]=useState("");
+  const [excerpt,setExcerpt]=useState("");
+  const [truncated,setTruncated]=useState(false);
+  const analyze = async (selected?:File) => {
+    if(!selected||uploading)return;
+    if(selected.size>10*1024*1024){setFailure("Choose a file under 10 MB.");return}
+    setFailure("");setExcerpt("");setAnswer("");setDocId(null);setQuestion("");
+    setFile(selected);
     setUploading(true);
     setAnalyzing(true);
     
     const formData = new FormData();
-    formData.append('file', files[0]);
+    formData.append('file', selected);
     
     try {
       const token = await auth.currentUser?.getIdToken();
@@ -47,6 +50,8 @@ export function DocumentAnalysis() {
         throw new Error(errorData.error || "Failed to analyze document");
       }
       const data = await res.json();
+      if(!data.summary||!data.excerpt)throw new Error("No analysis returned");
+      setExcerpt(data.excerpt);setTruncated(Boolean(data.truncated));
       setDocId(data.document_id);
       setSummary(data.summary || 'Summary generated.');
       setClauses(data.clauses || []);
@@ -55,13 +60,7 @@ export function DocumentAnalysis() {
       setImprovements(data.improvements || []);
     } catch (err) {
       console.error(err);
-      alert('Upload failed or simulated in preview environment.');
-      setDocId(1);
-      setSummary("This document appears to be a Master Service Agreement (MSA) containing provisions for confidentiality, intellectual property rights, and termination conditions. It outlines the responsibilities of both parties regarding service delivery and payment schedules.");
-      setClauses(["Confidentiality (Section 4)", "Termination for Convenience (Section 9.2)", "Limitation of Liability (Section 11)"]);
-      setRisks(["Uncapped indemnity for data breaches", "Auto-renewal clause with 90-day notice requirement"]);
-      setExplanations([{term: "Indemnity", explanation: "Security against or exemption from legal responsibility for one's actions."}]);
-      setImprovements(["Cap the liability to fees paid in the last 12 months", "Change auto-renewal to require mutual written consent"]);
+      setFile(null);setFailure("No analysis was generated. Check the file format, sign-in and AI service, then retry.");
     } finally {
       setUploading(false);
       setAnalyzing(false);
@@ -76,7 +75,7 @@ export function DocumentAnalysis() {
       const res = await fetch('/api/legal-docs/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ document_id: docId, question })
+        body: JSON.stringify({ document_id: docId, excerpt, question })
       });
       if (!res.ok) {
         throw new Error(`Server responded with status ${res.status}`);
@@ -85,7 +84,7 @@ export function DocumentAnalysis() {
       setAnswer(data.answer);
     } catch (err) {
       console.error(err);
-      setAnswer("Based on the document, the termination clause requires a 30-day written notice. Neither party is held liable for indirect damages, but data breach indemnity is uncapped.");
+      setAnswer("No answer was generated. Please retry when the service is available.");
     } finally {
       setAsking(false);
     }
@@ -141,12 +140,16 @@ export function DocumentAnalysis() {
             </p>
           </div>
 
+          {failure && <p role="alert">{failure}</p>}
+          {file && truncated && <p role="status">Analysis and answers cover only the first {excerpt.length.toLocaleString()} characters.</p>}
           {!file ? (
             <div 
               className="border-2 border-dashed border-gray-200 dark:border-neutral-800 rounded-xl p-12 flex flex-col items-center justify-center bg-gray-50 dark:bg-neutral-900/50 hover:bg-gray-50 dark:bg-neutral-900 hover:border-gray-300 dark:border-neutral-700 transition-colors cursor-pointer group"
+              role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" ")fileInputRef.current?.click()}}
+              onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();analyze(e.dataTransfer.files[0])}}
               onClick={() => fileInputRef.current?.click()}
             >
-              <input type="file" ref={fileInputRef} onChange={handleFileUpload} className="hidden" accept=".pdf,.docx,.png,.jpg,.jpeg" />
+              <input type="file" ref={fileInputRef} onChange={e=>analyze(e.target.files?.[0])} className="hidden" accept=".pdf,.docx,.png,.jpg,.jpeg" />
               <div className="w-16 h-16 bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-full flex items-center justify-center mb-4 group-hover:scale-105 transition-transform shadow-sm">
                 <Upload className="w-8 h-8 text-blue-600" />
               </div>
@@ -258,10 +261,10 @@ export function DocumentAnalysis() {
                               value={question}
                               onChange={e => setQuestion(e.target.value)}
                               placeholder="E.g. What is the governing law?"
-                              className="flex-1 bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 transition-colors"
+                              className="flex-1 min-w-0 bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500 transition-colors"
                             />
                             <button 
-                              onClick={handleAsk}
+                              aria-label="Ask about document" onClick={handleAsk}
                               disabled={!question.trim() || asking}
                               className="bg-black dark:bg-white text-white dark:text-black px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors flex items-center gap-2 disabled:opacity-50"
                             >

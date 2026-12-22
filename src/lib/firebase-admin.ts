@@ -13,7 +13,10 @@ if (!getApps().length) {
   });
 }
 
-export const adminDb = getFirestore(getApps()[0], firebaseConfig.firestoreDatabaseId);
+const firestore = getFirestore(getApps()[0], firebaseConfig.firestoreDatabaseId);
+export const adminDb = process.env.NODE_ENV !== "production" && process.env.LOCAL_DISABLE_FIRESTORE === "1"
+  ? new Proxy(firestore, { get() { throw new Error("Firestore unavailable in local preview"); } })
+  : firestore;
 export const adminStorage = getStorage(getApps()[0]).bucket(firebaseConfig.storageBucket);
 
 // Custom JWT verification using jwks-rsa to maintain existing logic

@@ -3,6 +3,7 @@ import { CreditCard, History, Zap, CheckCircle2, AlertCircle, Tag, Check, Shield
 import { auth, db } from "../lib/auth";
 import { doc, collection, onSnapshot, getDoc } from "firebase/firestore";
 import { createPayUOrder, redirectToPayU } from "../services/payuService";
+import { AdminPortal } from "../components/AdminPortal";
 
 const DEFAULT_PLANS = [
   {
@@ -76,20 +77,12 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
 
   // Payment banner status
   const [paymentNotice, setPaymentNotice] = useState<{ type: 'success' | 'failed'; message: string } | null>(null);
-  const [paymentFlowState, setPaymentFlowState] = useState<'verifying' | 'welcome' | null>(null);
-
   useEffect(() => {
     // 1. Inspect URL parameters for payment redirects
     const urlParams = new URLSearchParams(window.location.search);
     const status = urlParams.get('status');
     if (status === 'success') {
-      setPaymentFlowState('verifying');
-      setTimeout(() => {
-        setPaymentFlowState('welcome');
-        setTimeout(() => {
-          setPaymentFlowState(null);
-        }, 3000);
-      }, 2500);
+      // A redirect alone does not confirm payment. The live subscription listener supplies the plan.
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (status === 'failed' || status === 'error') {
       setPaymentNotice({
@@ -179,51 +172,6 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
 
     setValidatingCoupon(true);
     try {
-      // 1) Admin API validation first (expiry / usage limit / plan rules live
-      //    server-side). No single "selected plan" state exists on this page
-      //    (coupon applies across the plan cards), so planId is not sent.
-      try {
-        const headers: Record<string, string> = { "content-type": "application/json" };
-        const token = await auth.currentUser?.getIdToken().catch(() => null);
-        if (token) headers.authorization = `Bearer ${token}`;
-        const res = await fetch("/api/coupons/validate", {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ code }),
-        });
-        const data: any = await res.json().catch(() => null);
-        if (res.ok && data?.valid) {
-          const discountType = data.discountType || "percent";
-          const discountValue = data.discountValue ?? data.discountPercent ?? 0;
-          setAppliedCoupon({
-            id: data.code || code,
-            code: data.code || code,
-            discountType,
-            discountValue,
-            discountPercent: data.discountPercent ?? (discountType === "percent" ? discountValue : 0),
-            applicablePlan: data.applicablePlan || "all",
-            minimumOrderAmount: data.minimumOrderAmount,
-          });
-          setCouponSuccess(
-            discountType === 'fixed'
-              ? `Coupon applied! ₹${discountValue} discount`
-              : `Coupon applied! ${discountValue}% discount`
-          );
-          return;
-        }
-        // Definitive rejection (expired / usage limit / wrong plan / disabled):
-        // show the API's message. 404 (unknown code or route missing) and
-        // 5xx fall through to the Firestore lookup below.
-        if (data && res.status !== 404 && res.status < 500 && (data.valid === false || data.error)) {
-          setCouponError(data.error || "Invalid coupon code.");
-          setAppliedCoupon(null);
-          return;
-        }
-      } catch {
-        // Network/API failure: fall through to Firestore lookup.
-      }
-
-      // 2) Fallback: validate directly from Firestore (existing behaviour).
       const docRef = doc(db, 'coupons', code);
       const docSnap = await getDoc(docRef);
 
@@ -291,6 +239,8 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
       return;
     }
 
+    const phone=profile?.phone || currentUser.phoneNumber || window.prompt("Enter the billing phone number for checkout.");
+    if(!phone?.trim())return;
     setProcessing(true);
     try {
       const finalPrice = getDiscountedPriceRaw(basePrice, planId);
@@ -302,7 +252,7 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
         productinfo: `${planName} (${selectedCycle})`,
         firstname: profile?.displayName || currentUser.displayName || "Customer",
         email: currentUser.email || "",
-        phone: profile?.phone || "9999999999",
+        phone: phone.trim(),
         planId: planId,
         couponCode: appliedCoupon?.id || undefined
       });
@@ -332,8 +282,8 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
     );
   };
 
-  const currentPlan = profile?.plan || "Free";
-  const subscriptionStatus = profile?.subscription_status || profile?.status || "active";
+  const currentPlan = profile?.plan || (profile?"Free":"Unavailable");
+  const subscriptionStatus = profile?.subscription_status || profile?.status || "";
   const activePlans = plans.length > 0 ? plans : DEFAULT_PLANS;
   const filteredPlans = activePlans
     .filter(p => isBusiness ? (p.heading === 'Enterprise' || p.isBusiness) : p.heading !== 'Enterprise')
@@ -410,9 +360,9 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
 
       {/* Plan Selection Toggles & Coupons */}
       <div className="flex flex-col items-center pt-2 pb-8">
-        <h2 className="text-[28px] sm:text-[36px] font-medium tracking-tight text-gray-900 dark:text-gray-100 mb-4 text-center font-serif">
+        <h1 className="text-[28px] sm:text-[36px] font-medium tracking-tight text-gray-900 dark:text-gray-100 mb-4 text-center font-serif">
           Plans that grow with you
-        </h2>
+        </h1>
         
         {/* Claude style top toggle */}
         <div className="bg-[#F3F4F6] dark:bg-neutral-800 p-1 rounded-[12px] flex items-center mb-6 border border-gray-200 dark:border-neutral-700/50">
@@ -541,7 +491,7 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
               
               {plan.isContactSales ? (
                 <button 
-                  onClick={() => window.location.href = "mailto:legaladvisoriesofficial@gmail.com"}
+                  onClick={() => window.location.href = "mailto:sales@legaladvisories.in"}
                   className="mt-6 w-full py-[10px] rounded-[10px] text-[14px] font-medium transition-colors bg-black dark:bg-white text-white dark:text-black hover:bg-[#1a1a1a] dark:hover:bg-gray-200"
                 >
                   Contact Sales
@@ -599,6 +549,11 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
             </div>
           );
         })}
+      </div>
+
+      {/* Admin Portal Read Only Access Control View */}
+      <div className="mt-8">
+        <AdminPortal />
       </div>
 
       {/* Billing History Section */}

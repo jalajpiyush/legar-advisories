@@ -1,6 +1,7 @@
 export type ChatMessage = {
   role: 'user' | 'model';
   content: string;
+  displayText?: string;
 };
 
 export type HistoryItem = {
@@ -15,11 +16,15 @@ export type HistoryItem = {
   updatedAt: number;
 };
 
-const HISTORY_KEY = 'legal_advisories_history';
+let historyKey:string|undefined;
+export function setHistoryScope(userId?:string,workspace?:string){
+  historyKey=userId?JSON.stringify(["legal_advisories_history",userId,workspace]):undefined;
+}
 
 export function getHistory(): HistoryItem[] {
   try {
-    const data = localStorage.getItem(HISTORY_KEY);
+    if(!historyKey)return [];
+    const data = localStorage.getItem(historyKey);
     return data ? JSON.parse(data).sort((a: HistoryItem, b: HistoryItem) => (b.updatedAt || 0) - (a.updatedAt || 0)) : [];
   } catch (e) {
     return [];
@@ -27,7 +32,8 @@ export function getHistory(): HistoryItem[] {
 }
 
 export function saveHistory(items: HistoryItem[]) {
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(items));
+  if(!historyKey)return;
+  localStorage.setItem(historyKey, JSON.stringify(items));
   // dispatch an event so other components can know about the change
   if (typeof window !== "undefined") window.dispatchEvent(new Event("history-updated"));
 }

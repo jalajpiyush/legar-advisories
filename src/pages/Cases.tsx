@@ -38,10 +38,12 @@ export function Cases() {
     status: 'Open'
   });
 
+  const [failure,warn]=useState("");
   const fetchCases = async () => {
+    warn("");
     try {
       const user = auth.currentUser;
-      if (!user) return;
+      if (!user) return warn("Case data requires a connected account.");
       const q = query(
         collection(db, 'cases'),
         where('userId', '==', user.uid),
@@ -51,7 +53,7 @@ export function Cases() {
       const data = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Case));
       setCases(data);
     } catch (err) {
-      console.error(err);
+      warn("Could not complete the case operation. Check your connection and account permissions.");
     } finally {
       setLoading(false);
     }
@@ -65,7 +67,7 @@ export function Cases() {
     e.preventDefault();
     try {
       const user = auth.currentUser;
-      if (!user) return;
+      if (!user) return warn("Case data requires a connected account.");
       
       if (isEditing && currentCaseId) {
         await updateDoc(doc(db, 'cases', currentCaseId), {
@@ -88,30 +90,30 @@ export function Cases() {
       setCurrentCaseId(null);
       fetchCases();
     } catch (err) {
-      console.error(err);
+      warn("Could not complete the case operation. Check your connection and account permissions.");
     }
   };
 
   const togglePin = async (c: Case) => {
     try {
-      if (!auth.currentUser) return;
+      if (!auth.currentUser) return warn("Connect your account to update cases.");
       await updateDoc(doc(db, 'cases', c.id), {
         pinned: !c.pinned
       });
       fetchCases();
     } catch (err) {
-      console.error(err);
+      warn("Could not complete the case operation. Check your connection and account permissions.");
     }
   };
 
   const deleteCase = async (id: string) => {
     if (!window.confirm("Are you sure you want to delete this case?")) return;
     try {
-      if (!auth.currentUser) return;
+      if (!auth.currentUser) return warn("Connect your account to update cases.");
       await deleteDoc(doc(db, 'cases', id));
       fetchCases();
     } catch (err) {
-      console.error(err);
+      warn("Could not complete the case operation. Check your connection and account permissions.");
     }
   };
 
@@ -143,7 +145,7 @@ export function Cases() {
 
   return (
       <div className="flex h-full items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-[#c6a87c]" />
+        <Loader2 className="h-8 w-8 animate-spin text-[var(--ink)]" />
       </div>
     );
   }
@@ -165,7 +167,7 @@ export function Cases() {
             setFormData({ title: '', clientName: '', caseType: 'Civil', description: '', priority: 'Medium', status: 'Open' });
             setIsModalOpen(true);
           }}
-          className="flex items-center justify-center gap-2 rounded-lg bg-[#c6a87c] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#b5986c]"
+          className="flex items-center justify-center gap-2 rounded-lg bg-[var(--ink)] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-neutral-700"
         >
           <Plus className="h-4 w-4" />
           New Case
@@ -180,12 +182,12 @@ export function Cases() {
             placeholder="Search cases by title, client, or ID..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 py-2.5 pl-10 pr-4 text-sm text-neutral-900 outline-none focus:border-[#c6a87c] focus:ring-1 focus:ring-[#c6a87c] dark:border-neutral-800 dark:bg-neutral-900 dark:text-white dark:focus:border-[#c6a87c]"
+            className="w-full rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 py-2.5 pl-10 pr-4 text-sm text-neutral-900 outline-none focus:border-[var(--ink)] focus:ring-1 focus:ring-[var(--ink)] dark:border-neutral-800 dark:bg-neutral-900 dark:text-white dark:focus:border-[var(--ink)]"
           />
         </div>
       </div>
 
-      {filteredCases.length === 0 ? (
+      {failure?<p role="alert">{failure}</p>:filteredCases.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-neutral-200 py-20 text-center dark:border-neutral-800">
           <FolderOpen className="mb-4 h-12 w-12 text-neutral-400" />
           <h3 className="text-lg font-medium text-neutral-900 dark:text-white">No cases found</h3>
@@ -197,7 +199,7 @@ export function Cases() {
             <div key={c.id} onClick={() => setSelectedCase(c)} className="group relative rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 p-5 transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 cursor-pointer">
               <div className="mb-3 flex items-start justify-between">
                 <div className="flex items-center gap-2">
-                  <FolderOpen className="h-5 w-5 text-[#c6a87c]" />
+                  <FolderOpen className="h-5 w-5 text-[var(--ink)]" />
                   <span className="text-xs font-mono text-neutral-500">{c.id.slice(0, 8).toUpperCase()}</span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -209,10 +211,10 @@ export function Cases() {
                   </span>
                   <div className="relative opacity-0 transition-opacity group-hover:opacity-100">
                     
-                    <button onClick={(e) => { e.stopPropagation(); togglePin(c); }} className={c.pinned ? "p-1 text-[#c6a87c]" : "p-1 text-neutral-400 hover:text-[#c6a87c]"}>
+                    <button onClick={(e) => { e.stopPropagation(); togglePin(c); }} className={c.pinned ? "p-1 text-[var(--ink)]" : "p-1 text-neutral-400 hover:text-[var(--ink)]"}>
                       <Pin className="h-4 w-4" />
                     </button>
-                    <button onClick={(e) => { e.stopPropagation(); openEditModal(c); }} className="p-1 text-neutral-400 hover:text-[#c6a87c]"><Edit className="h-4 w-4" /></button>
+                    <button onClick={(e) => { e.stopPropagation(); openEditModal(c); }} className="p-1 text-neutral-400 hover:text-[var(--ink)]"><Edit className="h-4 w-4" /></button>
                     <button onClick={(e) => { e.stopPropagation(); deleteCase(c.id); }} className="p-1 text-neutral-400 hover:text-red-500"><Trash2 className="h-4 w-4" /></button>
                   </div>
                 </div>
@@ -238,11 +240,11 @@ export function Cases() {
               </div>
               
               <div className="flex border-t border-neutral-100 pt-3 dark:border-neutral-800">
-                <button className="flex flex-1 items-center justify-center gap-2 text-sm text-neutral-500 hover:text-[#c6a87c]">
+                <button className="flex flex-1 items-center justify-center gap-2 text-sm text-neutral-500 hover:text-[var(--ink)]">
                   <FileText className="h-4 w-4" /> Docs
                 </button>
                 <div className="w-px bg-neutral-100 dark:bg-neutral-800" />
-                <button className="flex flex-1 items-center justify-center gap-2 text-sm text-neutral-500 hover:text-[#c6a87c]">
+                <button className="flex flex-1 items-center justify-center gap-2 text-sm text-neutral-500 hover:text-[var(--ink)]">
                   <MessageSquare className="h-4 w-4" /> Chats
                 </button>
               </div>
@@ -274,7 +276,7 @@ export function Cases() {
                   type="text"
                   value={formData.title}
                   onChange={e => setFormData({...formData, title: e.target.value})}
-                  className="w-full rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[#c6a87c] focus:ring-1 focus:ring-[#c6a87c] dark:border-neutral-800 dark:bg-neutral-900 dark:text-white"
+                  className="w-full rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[var(--ink)] focus:ring-1 focus:ring-[var(--ink)] dark:border-neutral-800 dark:bg-neutral-900 dark:text-white"
                   placeholder="e.g. Sharma Property Dispute"
                 />
               </div>
@@ -286,7 +288,7 @@ export function Cases() {
                   type="text"
                   value={formData.clientName}
                   onChange={e => setFormData({...formData, clientName: e.target.value})}
-                  className="w-full rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[#c6a87c] focus:ring-1 focus:ring-[#c6a87c] dark:border-neutral-800 dark:bg-neutral-900 dark:text-white"
+                  className="w-full rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[var(--ink)] focus:ring-1 focus:ring-[var(--ink)] dark:border-neutral-800 dark:bg-neutral-900 dark:text-white"
                   placeholder="Client or Company Name"
                 />
               </div>
@@ -297,7 +299,7 @@ export function Cases() {
                   <select
                     value={formData.caseType}
                     onChange={e => setFormData({...formData, caseType: e.target.value})}
-                    className="w-full rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[#c6a87c] focus:ring-1 focus:ring-[#c6a87c] dark:border-neutral-800 dark:bg-neutral-900 dark:text-white"
+                    className="w-full rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[var(--ink)] focus:ring-1 focus:ring-[var(--ink)] dark:border-neutral-800 dark:bg-neutral-900 dark:text-white"
                   >
                     <option>Civil</option>
                     <option>Criminal</option>
@@ -314,7 +316,7 @@ export function Cases() {
                   <select
                     value={formData.priority}
                     onChange={e => setFormData({...formData, priority: e.target.value as any})}
-                    className="w-full rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[#c6a87c] focus:ring-1 focus:ring-[#c6a87c] dark:border-neutral-800 dark:bg-neutral-900 dark:text-white"
+                    className="w-full rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[var(--ink)] focus:ring-1 focus:ring-[var(--ink)] dark:border-neutral-800 dark:bg-neutral-900 dark:text-white"
                   >
                     <option>Low</option>
                     <option>Medium</option>
@@ -329,7 +331,7 @@ export function Cases() {
                   <select
                     value={formData.status}
                     onChange={e => setFormData({...formData, status: e.target.value as any})}
-                    className="w-full rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[#c6a87c] focus:ring-1 focus:ring-[#c6a87c] dark:border-neutral-800 dark:bg-neutral-900 dark:text-white"
+                    className="w-full rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[var(--ink)] focus:ring-1 focus:ring-[var(--ink)] dark:border-neutral-800 dark:bg-neutral-900 dark:text-white"
                   >
                     <option>Open</option>
                     <option>Pending</option>
@@ -344,7 +346,7 @@ export function Cases() {
                   rows={3}
                   value={formData.description}
                   onChange={e => setFormData({...formData, description: e.target.value})}
-                  className="w-full rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[#c6a87c] focus:ring-1 focus:ring-[#c6a87c] dark:border-neutral-800 dark:bg-neutral-900 dark:text-white"
+                  className="w-full rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[var(--ink)] focus:ring-1 focus:ring-[var(--ink)] dark:border-neutral-800 dark:bg-neutral-900 dark:text-white"
                   placeholder="Optional notes about the case..."
                 />
               </div>
@@ -359,7 +361,7 @@ export function Cases() {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg bg-[#c6a87c] px-4 py-2 text-sm font-medium text-white hover:bg-[#b5986c]"
+                  className="rounded-lg bg-[var(--ink)] px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700"
                 >
                   {isEditing ? 'Save Changes' : 'Create Case'}
                 </button>

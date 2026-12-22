@@ -1,3 +1,4 @@
+import {prepareChat} from "../lib/chatSeed";
 import React, { useState, useRef } from 'react';
 import { Search, Plus, FileText, Wand2, ArrowRight, Upload, FileCode, CheckCircle2, X, Sparkles, FileSearch } from 'lucide-react';
 import { motion } from "motion/react";
@@ -70,14 +71,9 @@ export function Create() {
 
   const handleUseTemplate = (template: typeof createTemplates[0]) => {
     const prompt = `Draft a comprehensive ${template.title} for ${template.category}. Please provide standard clauses, legally enforceable terms, definitions, and execution blocks.`;
-    localStorage.setItem('pending_template_prompt', prompt);
-    window.dispatchEvent(new CustomEvent('use-template', { detail: { prompt, template } }));
-    window.dispatchEvent(new CustomEvent('navigate', { detail: 'dashboard' }));
+    prepareChat(prompt,uploadedFiles);
   };
-
-  const handleAnalyzeDocument = () => {
-    window.dispatchEvent(new CustomEvent('navigate', { detail: 'document-analysis' }));
-  };
+  const handleAnalyzeDocument = () => prepareChat("Review these documents. Summarize key clauses, risks and open questions, citing the source for each.",uploadedFiles);
 
   const filteredTemplates = createTemplates.filter(t => {
     const matchesSearch = t.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
@@ -87,7 +83,7 @@ export function Create() {
   });
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-neutral-900 pt-16 md:pt-0">
+    <div className="flex flex-col h-full bg-white dark:bg-neutral-900 ">
       {/* Header section */}
       <div className="px-6 sm:px-8 py-6 border-b border-gray-100 dark:border-neutral-800 bg-white dark:bg-neutral-900 sticky top-0 z-10">
         <div className="flex items-center justify-between mb-4">
@@ -150,7 +146,7 @@ export function Create() {
                   <h2 className="text-lg font-semibold text-gray-900 dark:text-neutral-100">Quick Upload</h2>
                 </div>
                 <p className="text-[14px] text-gray-600 dark:text-neutral-400 mb-4 max-w-md leading-relaxed">
-                  Drag and drop a document here, or click to browse. We'll automatically categorize and extract key information.
+                  Drag and drop a document here, or click to browse. Add it to a template or extract key information.
                 </p>
                 
                 {uploadedFiles.length > 0 && (
@@ -195,7 +191,7 @@ export function Create() {
                       onClick={handleAnalyzeDocument}
                       className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-[14px] font-semibold transition-colors shadow-xs flex items-center gap-2 cursor-pointer active:scale-[0.98]"
                     >
-                      <Sparkles className="w-4 h-4" /> Analyze Document
+                      <Sparkles className="w-4 h-4" /> Review in chat
                     </button>
                   )}
                 </div>

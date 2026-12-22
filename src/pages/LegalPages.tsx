@@ -1,31 +1,23 @@
 import React from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { useSiteSettings } from '../lib/siteSettings';
 
 interface LegalPageProps {
   onBack: () => void;
   title: string;
   children: React.ReactNode;
-  extraText?: string;
 }
 
-function LegalLayout({ onBack, title, children, extraText }: LegalPageProps) {
-  const extraParagraphs = (extraText || '')
-    .split(/\n\s*\n/)
-    .map((t) => t.trim())
-    .filter(Boolean);
+function LegalLayout({ onBack, title, children }: LegalPageProps) {
   return (
-    <div className="min-h-screen bg-white dark:bg-neutral-900">
+    <div className="policy min-h-screen bg-white dark:bg-neutral-900">
       <div className="max-w-4xl mx-auto px-6 py-12">
         <button onClick={onBack} className="flex items-center gap-2 text-sm text-gray-500 dark:text-neutral-400 hover:text-gray-900 dark:text-neutral-100 mb-8 transition-colors">
           <ArrowLeft className="w-4 h-4" /> Back to Home
         </button>
+        <a className="la-brand" href="/"><img src="/favicon.svg?v=original" width="25" alt=""/>Legal Advisories</a>
         <h1 className="text-3xl font-bold text-gray-900 dark:text-neutral-100 mb-8">{title}</h1>
         <div className="prose prose-sm md:prose-base prose-blue max-w-none text-gray-700 dark:text-neutral-300">
           {children}
-          {extraParagraphs.map((para, i) => (
-            <p key={i}>{para}</p>
-          ))}
         </div>
       </div>
     </div>
@@ -33,9 +25,8 @@ function LegalLayout({ onBack, title, children, extraText }: LegalPageProps) {
 }
 
 export function Terms({ onBack }: { onBack: () => void }) {
-  const siteSettings = useSiteSettings();
   return (
-    <LegalLayout title="Terms of Service" onBack={onBack} extraText={siteSettings.content?.legalExtra?.terms}>
+    <LegalLayout title="Terms of Service" onBack={onBack}>
       <h3>1. Acceptance of Terms</h3>
       <p>By accessing or using Legal Advisories, you agree to be bound by these Terms of Service. If you do not agree to these terms, please do not use our platform.</p>
       
@@ -58,9 +49,8 @@ export function Terms({ onBack }: { onBack: () => void }) {
 }
 
 export function Privacy({ onBack }: { onBack: () => void }) {
-  const siteSettings = useSiteSettings();
   return (
-    <LegalLayout title="Privacy Policy" onBack={onBack} extraText={siteSettings.content?.legalExtra?.privacy}>
+    <LegalLayout title="Privacy Policy" onBack={onBack}>
       <h3>1. Information We Collect</h3>
       <p>We collect information you provide directly to us, including your email address, uploaded files, and chat history. We may also collect usage data and analytics to improve our services.</p>
       
@@ -80,15 +70,14 @@ export function Privacy({ onBack }: { onBack: () => void }) {
       <p>Depending on your jurisdiction, you may have the right to access, correct, or delete your personal data. Users in India have rights under the Digital Personal Data Protection (DPDP) Act. To exercise these rights, please contact us.</p>
       
       <h3>7. Contact Us</h3>
-      <p>If you have any questions about this Privacy Policy, please contact us at legaladvisoriesofficial@gmail.com.</p>
+      <p>If you have any questions about this Privacy Policy, please contact us at privacy@legaladvisories.example.com.</p>
     </LegalLayout>
   );
 }
 
 export function Disclaimer({ onBack }: { onBack: () => void }) {
-  const siteSettings = useSiteSettings();
   return (
-    <LegalLayout title="Legal Disclaimer" onBack={onBack} extraText={siteSettings.content?.legalExtra?.disclaimer}>
+    <LegalLayout title="Legal Disclaimer" onBack={onBack}>
       <div className="bg-amber-50 border border-amber-200 p-6 rounded-xl">
         <p className="text-amber-900 font-medium text-lg leading-relaxed mb-0">
           Legal Advisories is an advanced legal research and document assistance platform. It provides informational and educational content only and is not a substitute for advice from a qualified lawyer. Using this platform does not create an advocate-client relationship. Always consult a licensed legal professional before making important legal decisions.

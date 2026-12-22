@@ -1,3 +1,4 @@
+import {prepareChat} from "../lib/chatSeed";
 import React, { useState } from 'react';
 import { Search, BookOpen, Shield, Scale, FileText, ChevronRight } from 'lucide-react';
 import { motion } from "motion/react";
@@ -23,7 +24,7 @@ const guidanceTopics = [
     id: 3, 
     title: "Standard Limitation of Liability Clauses", 
     category: "Commercial",
-    description: "Firm-approved limitation of liability clauses and fallback positions for SaaS and enterprise agreements.",
+    description: "Review limitation of liability clauses and fallback positions for SaaS and enterprise agreements.",
     icon: Scale,
     readTime: "10 min read"
   },
@@ -67,13 +68,13 @@ export function Guidance() {
   });
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-neutral-900 pt-16 md:pt-0">
+    <div className="flex flex-col h-full bg-white dark:bg-neutral-900 ">
       {/* Header section */}
       <div className="px-8 py-6 border-b border-gray-100 dark:border-neutral-800 bg-white dark:bg-neutral-900 sticky top-0 z-10">
         <div className="flex items-center justify-between mb-6">
           <div>
             <motion.h1 layoutId="page-title" className="text-2xl font-serif text-gray-900 dark:text-neutral-100 mb-1">Guidance & Playbooks</motion.h1>
-            <motion.p layoutId="page-description" className="text-[14px] text-gray-500 dark:text-neutral-400">Firm-approved guides, standard positions, and legal playbooks.</motion.p>
+            <motion.p layoutId="page-description" className="text-[14px] text-gray-500 dark:text-neutral-400">Choose a topic and customize the review prompt in chat.</motion.p>
           </div>
         </div>
 
@@ -96,7 +97,7 @@ export function Guidance() {
                 onClick={() => setSelectedCategory(category)}
                 className={`whitespace-nowrap px-3 py-1.5 rounded-full text-[13px] font-medium transition-colors ${
                   selectedCategory === category 
-                    ? "bg-gray-900 dark:bg-gray-100 text-white" 
+                    ? "bg-gray-900 dark:bg-gray-100 text-white dark:text-black"
                     : "bg-gray-50 dark:bg-neutral-900 text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800"
                 }`}
               >
@@ -115,7 +116,7 @@ export function Guidance() {
               filteredTopics.map(topic => {
                 const Icon = topic.icon;
                 return (
-                  <div key={topic.id} className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800/80 rounded-xl p-5 hover:shadow-md hover:border-gray-300 dark:border-neutral-700 transition-all cursor-pointer group flex flex-col h-full">
+                  <div key={topic.id} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.click()}} onClick={()=>prepareChat("Prepare a review checklist for "+topic.title+". Ask for missing jurisdiction or matter details first. Cite primary sources where applicable.")} className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800/80 rounded-xl p-5 hover:shadow-md hover:border-gray-300 dark:border-neutral-700 transition-all cursor-pointer group flex flex-col h-full">
                     <div className="flex items-start justify-between mb-3">
                       <div className="w-10 h-10 rounded-lg bg-gray-50 dark:bg-neutral-900 flex items-center justify-center text-gray-700 dark:text-neutral-300">
                         <Icon className="w-5 h-5" />
@@ -135,10 +136,10 @@ export function Guidance() {
                     
                     <div className="flex items-center justify-between pt-4 border-t border-gray-100 dark:border-neutral-800 mt-auto">
                       <span className="text-[12px] font-medium text-gray-400 dark:text-neutral-500">
-                        {topic.readTime}
+                        Use in chat
                       </span>
                       <div className="flex items-center gap-1 text-[13px] font-semibold text-blue-600 opacity-0 group-hover:opacity-100 transition-opacity transform group-hover:translate-x-0 -translate-x-2">
-                        Read guide <ChevronRight className="w-4 h-4" />
+                        Prepare <ChevronRight className="w-4 h-4" />
                       </div>
                     </div>
                   </div>
