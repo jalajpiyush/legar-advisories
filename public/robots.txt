@@ -3,6 +3,8 @@ Allow: /
 
 Disallow: /api/
 Disallow: /admin/
-Disallow: /billing/
+Disallow: /dashboard
+Disallow: /workspace/
+Disallow: /billing
 
 Sitemap: https://legaladvisories.in/sitemap.xml

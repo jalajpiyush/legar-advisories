@@ -8,14 +8,9 @@ export interface PageSEO {
 export const PAGE_SEO_MAP: Record<string, PageSEO> = {
   integrations:{title:"Integrations – Legal Advisories",description:"Prepare email, calendar and Word drafts.",canonical:"https://legaladvisories.in/integrations"},
   landing: {
-    title: "Legal Advisories – AI-Powered Legal Research & Document Analysis",
-    description: "Legal Advisories provides AI-powered legal research, legal document analysis and access to Indian laws and legal information.",
+    title: "Legal Advisories – AI Legal Assistant for India in Hindi & English",
+    description: "Legal Advisories is an AI legal assistant for India. Ask legal questions in Hindi, Hinglish or English, research Indian law, draft documents and analyse contracts.",
     canonical: "https://legaladvisories.in/",
-  },
-  about: {
-    title: "About Us – Legal Advisories",
-    description: "Learn about Legal Advisories, our mission to empower legal professionals with AI-driven intelligence, and our engineering standards.",
-    canonical: "https://legaladvisories.in/about",
   },
   contact: {
     title: "Contact Enterprise Sales & Support – Legal Advisories",
