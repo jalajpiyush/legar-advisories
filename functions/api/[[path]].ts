@@ -456,7 +456,6 @@ async function callOpenAIStream(env: Env, messages: Msg[], system: string, opts:
         body: JSON.stringify({
           model, stream: true,
           messages: [{ role: "system", content: system }, ...messages.map((m) => ({ role: m.role === "model" ? "assistant" : m.role, content: String(m.content || "") }))],
-          ...(model.startsWith("gpt-6") ? { reasoning_effort: opts.reasoningEffort || "low" } : {}),
         }),
       });
       if (!r.ok || !r.body) { const t = await r.text().catch(() => ""); if (r.status === 404 || r.status === 400 || /model/i.test(t)) continue; return null; }
