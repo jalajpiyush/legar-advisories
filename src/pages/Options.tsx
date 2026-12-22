@@ -232,6 +232,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
     localStorage.setItem("legal_advisories_pii_redaction", String(piiRedaction));
     localStorage.setItem("legal_advisories_court_fee_estimator", String(courtFeeEstimator));
     localStorage.setItem("legal_advisories_reasoning_depth", reasoningDepth);
+    void import("../lib/cloudStore").then(m=>m.pushSettingsToCloud());
     setLegalSavedToast(true);
     setTimeout(() => setLegalSavedToast(false), 2500);
   };

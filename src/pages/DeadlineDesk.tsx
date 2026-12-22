@@ -1,4 +1,5 @@
-import React,{useState} from "react";
+import React,{useEffect,useState} from "react";
+import {cloudKeyFromScope,mergeById,pullCloud,pushCloud} from "../lib/cloudStore";
 import {CalendarPlus,Trash2} from "lucide-react";
 import {reviewDraft} from "../components/ChatApps";
 import {prepareChat} from "../lib/chatSeed";
@@ -6,13 +7,19 @@ type Task={id:string;name:string;date:string;done:boolean};
 export function DeadlineDesk({scope}:{scope:string}){
   const [tasks,set]=useState<Task[]>(()=>{try{return JSON.parse(localStorage.getItem(scope)||"[]")}catch{return []}});
   const [error,say]=useState("");
+  useEffect(()=>{void pullCloud(cloudKeyFromScope(scope)).then(raw=>{
+    if(!raw){const local=localStorage.getItem(scope);if(local&&local!=="[]")pushCloud(cloudKeyFromScope(scope),local);return}
+    try{const merged=mergeById<Task>(JSON.parse(raw),JSON.parse(localStorage.getItem(scope)||"[]"));
+      localStorage.setItem(scope,JSON.stringify(merged));set(merged);
+      if(merged.length!==JSON.parse(raw).length)pushCloud(cloudKeyFromScope(scope),JSON.stringify(merged));}catch{}
+  })},[scope]);
   function save(rows:Task[]){
-    try{localStorage.setItem(scope,JSON.stringify(rows));set(rows);say("");return true}
+    try{localStorage.setItem(scope,JSON.stringify(rows));pushCloud(cloudKeyFromScope(scope),JSON.stringify(rows));set(rows);say("");return true}
     catch{say("Could not save. Check your browser storage.");return false}
   }
   return <section className="desk">
     <h1>Compliance manager</h1>
-    <p>Track deadlines you enter on this device. Confirm dates before adding them to your calendar.</p>
+    <p>Track your deadlines. They are saved to your account. Confirm dates before adding them to your calendar.</p>
     <form className="desk-row" onSubmit={e=>{
       e.preventDefault();const data=new FormData(e.currentTarget);const name=String(data.get("task")).trim();
       if(!name)return say("Enter a task name.");

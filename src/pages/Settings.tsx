@@ -110,6 +110,7 @@ export function Settings() {
     localStorage.setItem('legal_advisories_watermark', watermarkText);
     localStorage.setItem('legal_advisories_include_stamp', includeChamberStamp ? 'true' : 'false');
     localStorage.setItem('legal_advisories_auto_open_studio', autoOpenStudio ? 'true' : 'false');
+    void import('../lib/cloudStore').then(m=>m.pushSettingsToCloud());
 
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);

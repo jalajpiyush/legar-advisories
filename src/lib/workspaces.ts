@@ -3,6 +3,8 @@
  * Allows multi-workspace management for law firms, in-house legal teams, and advocates.
  */
 
+import { pushWorkspacesToCloud } from './cloudStore';
+
 export interface Workspace {
   id: string;
   name: string;
@@ -157,6 +159,7 @@ export function createWorkspace(data: {
 
   const updated = [...workspaces, newWorkspace];
   localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+  pushWorkspacesToCloud();
   setActiveWorkspace(newWorkspace.id);
   return newWorkspace;
 }
@@ -165,6 +168,7 @@ export function deleteWorkspace(workspaceId: string, userDisplayName?: string | 
   const workspaces = getWorkspaces(userDisplayName);
   const updated = workspaces.filter(w => w.id !== workspaceId);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+  pushWorkspacesToCloud();
   
   const currentActive = typeof window !== 'undefined' ? localStorage.getItem(ACTIVE_WORKSPACE_KEY) : null;
   if (currentActive === workspaceId) {

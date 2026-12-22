@@ -1,5 +1,6 @@
 import {setHistoryScope} from "./lib/history";
 import {getActiveWorkspace} from "./lib/workspaces";
+import {pullSettingsFromCloud,pullWorkspacesFromCloud} from "./lib/cloudStore";
 import {WorkspaceFiles} from "./pages/WorkspaceFiles";
 import {DeadlineDesk} from "./pages/DeadlineDesk";
 import "./pages/desk.css";
@@ -321,6 +322,7 @@ export default function App() {
   React.useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setHistoryScope(user?.uid,getActiveWorkspace().id);
+      if(user){void pullSettingsFromCloud();void pullWorkspacesFromCloud();}
       setCurrentUser(user);
       if (user && currentPage === "landing" && !resource && !location.hash) {
         setCurrentPage("dashboard");

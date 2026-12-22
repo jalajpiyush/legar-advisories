@@ -1,5 +1,6 @@
 import {prepareChat} from "../lib/chatSeed";
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { cloudKeyFromScope, mergeById, pullCloud, pushCloud } from '../lib/cloudStore';
 import { createPortal } from 'react-dom';
 import { Search, Wand2, Activity, Plus, FileText, ArrowRight, Network, X, CheckCircle2 } from 'lucide-react';
 import { motion } from "motion/react";
@@ -25,6 +26,14 @@ export function Workflows({scope}:{scope:string}) {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [workflowsList, setWorkflowsList] = useState(()=>{try{return [...JSON.parse(localStorage.getItem(scope)||"[]").map((x:any)=>({...x,icon:Plus})),...workflows]}catch{return workflows}});
 
+  useEffect(()=>{void pullCloud(cloudKeyFromScope(scope)).then(raw=>{
+    if(!raw){const local=localStorage.getItem(scope);if(local&&local!=="[]")pushCloud(cloudKeyFromScope(scope),local);return}
+    try{const server=JSON.parse(raw);const local=JSON.parse(localStorage.getItem(scope)||"[]");
+      const merged=mergeById(server,local);
+      localStorage.setItem(scope,JSON.stringify(merged));
+      setWorkflowsList([...merged.map((x:any)=>({...x,icon:Plus})),...workflows]);
+      if(merged.length!==server.length)pushCloud(cloudKeyFromScope(scope),JSON.stringify(merged));}catch{}
+  })},[scope]);
   const [newTitle, setNewTitle] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [newCategory, setNewCategory] = useState("Drafting");
@@ -55,7 +64,7 @@ export function Workflows({scope}:{scope:string}) {
     };
 
     const all=[newWorkflow,...workflowsList];
-    try{localStorage.setItem(scope,JSON.stringify(all.filter(w=>w.id>8)))}catch{alert("Browser storage unavailable.");return}
+    try{const custom=all.filter(w=>w.id>8);localStorage.setItem(scope,JSON.stringify(custom));pushCloud(cloudKeyFromScope(scope),JSON.stringify(custom))}catch{alert("Storage unavailable.");return}
     setWorkflowsList(all);
     setNewTitle("");
     setNewDescription("");
