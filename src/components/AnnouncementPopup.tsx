@@ -9,6 +9,8 @@ export function AnnouncementPopup() {
   const settings = useSiteSettings();
   const [closed, setClosed] = useState(false);
   const [notification, setNotification] = useState<any>(null);
+  const [offer, setOffer] = useState<any>(null);
+  const [offerClosed, setOfferClosed] = useState(false);
   const [dismissedId, setDismissedId] = useState<string | null>(() => {
     try { return localStorage.getItem('la_dismissed_notification_id'); } catch { return null; }
   });
@@ -29,6 +31,16 @@ export function AnnouncementPopup() {
     return () => { cancelled = true; };
   }, []);
 
+  // Latest active offer from the Admin Portal (Coupons & Offers tab).
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/offers')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (!cancelled && Array.isArray(d?.offers) && d.offers[0]) setOffer(d.offers[0]); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
   useEffect(() => {
     const accent = settings?.themeAccent;
     if (accent) document.documentElement.style.setProperty('--la-accent', accent);
@@ -37,10 +49,11 @@ export function AnnouncementPopup() {
   const a = settings?.announcement;
   const banner = settings?.offerBanner;
   const showPopup = !closed && a?.enabled && (a.title || a.message);
+  const showOffer = !showPopup && !offerClosed && !!offer && (offer.title || offer.message);
   const showBanner = banner?.enabled && banner.text;
   const showNotification = !!notification && String(notification.id) !== dismissedId;
 
-  if (!showPopup && !showBanner && !showNotification) return null;
+  if (!showPopup && !showBanner && !showNotification && !showOffer) return null;
 
   return (
     <>
@@ -103,6 +116,30 @@ export function AnnouncementPopup() {
                 >
                   {a.ctaText}
                 </a>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {showOffer && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" role="dialog" aria-modal="true">
+          <div className="relative w-full max-w-md rounded-2xl bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 shadow-2xl p-8 text-center">
+            <button
+              onClick={() => setOfferClosed(true)}
+              aria-label="Close"
+              className="absolute top-3 right-3 p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-neutral-200 hover:bg-gray-100 dark:hover:bg-neutral-800"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <div className="mx-auto w-12 h-12 rounded-xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 flex items-center justify-center mb-4">
+              <Sparkles className="w-6 h-6" />
+            </div>
+            {offer.title && <h2 className="text-2xl font-semibold text-gray-900 dark:text-neutral-100">{offer.title}</h2>}
+            {offer.discountText && <p className="mt-2 text-lg font-bold text-emerald-600 dark:text-emerald-400">{offer.discountText}</p>}
+            {offer.message && <p className="mt-3 text-sm text-gray-600 dark:text-neutral-400 leading-relaxed">{offer.message}</p>}
+            {offer.couponCode && (
+              <div className="mt-4 inline-block rounded-lg border border-dashed border-gray-300 dark:border-neutral-700 px-4 py-2 font-mono font-semibold tracking-widest text-gray-900 dark:text-neutral-100">
+                {offer.couponCode}
               </div>
             )}
           </div>

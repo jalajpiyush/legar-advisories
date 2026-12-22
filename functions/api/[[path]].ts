@@ -309,7 +309,17 @@ function limitOf(doc: any, keys: string[]): number | undefined {
   return undefined;
 }
 async function resolvePlan(env: Env, token: string | null, userDoc: any, settings: any) {
-  const key = normalizePlanKey(userDoc?.plan);
+  let key = normalizePlanKey(userDoc?.plan);
+  // Admin-set subscription status/expiry must actually bite: an expired or
+  // cancelled paid plan falls back to free limits (trial still overrides).
+  if (key !== "free") {
+    const status = String(userDoc?.subscriptionStatus || "").toLowerCase();
+    const rawExpiry = userDoc?.subscriptionExpiry;
+    const expiryMs = typeof rawExpiry === "number" ? rawExpiry
+      : rawExpiry ? new Date(rawExpiry).getTime() : NaN;
+    if (["expired", "cancelled", "canceled"].includes(status)
+      || (Number.isFinite(expiryMs) && expiryMs > 0 && expiryMs < Date.now())) key = "free";
+  }
   let plans = token ? await fsList(env, token, "plans").catch(() => []) : [];
   if (!plans.length) plans = await fsListPublic(env, "plans").catch(() => []);
   const aliases = PLAN_ALIASES[key] || [key];
@@ -510,6 +520,9 @@ async function callOpenAI(env: Env, messages: Msg[], system: string, jsonMode = 
 // user ko pehla shabd 2-4 second mein dikhe, poora jawab banne ka intezaar na ho.
 async function callOpenAIStream(env: Env, messages: Msg[], system: string, opts: AiOpts = {}): Promise<Response | null> {
   if (!env.OPENAI_API_KEY) return null;
+  const fullSystem = opts.extraInstruction
+    ? `${system}\n\nADMIN NOTE (site owner ki hidayat, lawyer persona ke andar hi lagu karo): ${opts.extraInstruction}`
+    : system;
   for (const model of openAIModelChain(env, opts.model)) {
     try {
       const r = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -517,8 +530,9 @@ async function callOpenAIStream(env: Env, messages: Msg[], system: string, opts:
         headers: { "content-type": "application/json", authorization: `Bearer ${env.OPENAI_API_KEY}` },
         body: JSON.stringify({
           model, stream: true,
-          messages: [{ role: "system", content: system }, ...messages.map((m) => ({ role: m.role === "model" ? "assistant" : m.role, content: String(m.content || "") }))],
+          messages: [{ role: "system", content: fullSystem }, ...messages.map((m) => ({ role: m.role === "model" ? "assistant" : m.role, content: String(m.content || "") }))],
           ...(model.startsWith("gpt-6") ? { reasoning_effort: opts.reasoningEffort || "low" } : {}),
+          ...(opts.maxTokens ? { max_completion_tokens: opts.maxTokens } : {}),
         }),
       });
       if (!r.ok || !r.body) { const t = await r.text().catch(() => ""); if (r.status === 404 || r.status === 400 || /model/i.test(t)) continue; return null; }
@@ -633,7 +647,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
   const settings = await getSiteSettings(env, token);
   const isAdmin = isAdminUser(env, user);
   const gateExempt = path === "health" || path === "site-settings" || path === "notifications"
-    || path.startsWith("admin/") || path === "coupons/validate";
+    || path.startsWith("admin/") || path === "coupons/validate" || path === "offers";
   if (!gateExempt && settings.maintenanceMode && !isAdmin) {
     return json({ success: false, maintenance: true,
       error: settings.maintenanceMessage || "Site maintenance par hai. Thodi der mein wapas aaiye." }, 503);
@@ -644,10 +658,12 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
     "legal-docs/ask": "documentAnalysis", "contracts/generate": "contractReview",
     "contracts/smart-feature": "contractReview", "compliances/ai": "compliance",
     "cases": "cases", "compliances": "compliance", "contact/demo": "contactSales",
+    "transcribe": "voice", "tts": "voice",
   };
   const featureKey = featureForPath[path]
     || (path.startsWith("cases/") ? "cases" : path.startsWith("compliances/") ? "compliance"
-      : path.startsWith("contracts/") ? "contractReview" : null);
+      : path.startsWith("contracts/") ? "contractReview"
+      : path.startsWith("payment/") ? "billing" : null);
   if (!gateExempt && featureKey && settings.features?.[featureKey] === false && !isAdmin) {
     return json({ success: false, featureDisabled: featureKey,
       error: "Ye feature abhi band hai. Kuch samay baad phir try karein." }, 403);
@@ -1048,25 +1064,6 @@ User Query: "${body.query}"`;
         : err("Chat history save nahi ho payi. Firestore rules check karein.", 502);
     }
 
-    // ----- user app-data: deadlines/research/workflows/files/settings account mein save -----
-    if (path === "user/app-data" && (method === "GET" || method === "PUT" || method === "POST")) {
-      if (!user || !token) return json({ success: false, error: "Unauthorized" }, 401);
-      const keyRaw = String((method === "GET" ? url.searchParams.get("key") : body.key) || "");
-      const key = keyRaw.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 60);
-      if (!key) return err("key chahiye", 400);
-      const field = "appData_" + key;
-      if (method === "GET") {
-        const data = (await fsGet(env, token, `users/${user.uid}`).catch(() => null)) || {};
-        return json({ success: true, value: typeof data[field] === "string" ? data[field] : "" });
-      }
-      const value = typeof body.value === "string" ? body.value : "";
-      if (value.length > 700_000) return err("Data bahut bada hai, account mein save nahi ho paya.", 413);
-      const ok = await fsPatch(env, token, `users/${user.uid}`, {
-        [field]: value, appDataUpdatedAt: new Date().toISOString(),
-      }).catch(() => false);
-      return ok ? json({ success: true }) : err("Save nahi ho paya. Firestore rules check karein.", 502);
-    }
-
     // ----- user profile / plan / dashboard (Firestore REST) -----
     if (method === "GET" && (path === "user/profile" || path === "user/plan-status" || path === "user/dashboard")) {
       if (!user || !token) return json({ success: false, error: "Unauthorized" }, 401);
@@ -1149,6 +1146,21 @@ User Query: "${body.query}"`;
       const active = all.filter((n: any) => n.active !== false)
         .sort((a: any, b: any) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""))).slice(0, 10);
       return json({ success: true, notifications: active });
+    }
+    // ----- public offers (admin Coupons & Offers -> website popup) -----
+    if (method === "GET" && path === "offers") {
+      const all = token ? await fsList(env, token, "offers") : await fsListPublic(env, "offers");
+      const now = Date.now();
+      const inWindow = (o: any) => {
+        const start = o.startsAt ? new Date(o.startsAt).getTime() : NaN;
+        const end = o.endsAt ? new Date(o.endsAt).getTime() : NaN;
+        // Date-only endsAt means "through that day", not midnight at its start.
+        const endMs = Number.isFinite(end) && String(o.endsAt).length <= 10 ? end + 864e5 - 1 : end;
+        return (!Number.isFinite(start) || start <= now) && (!Number.isFinite(endMs) || endMs >= now);
+      };
+      const active = all.filter((o: any) => o.active !== false && inWindow(o))
+        .sort((a: any, b: any) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""))).slice(0, 5);
+      return json({ success: true, offers: active });
     }
     // ----- feature usage event (for admin analytics; no personal content) -----
     if (method === "POST" && path === "usage-event") {
@@ -1252,7 +1264,11 @@ User Query: "${body.query}"`;
       }
 
       if (method === "GET" && sub === "payments") {
-        return json({ success: true, payments: await fsList(env, token, "payments") });
+        return json({ success: true, payments: await fsList(env, token, "payments"),
+          gateway: {
+            razorpay: !!(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET),
+            payu: !!(env.PAYU_MERCHANT_KEY && env.PAYU_MERCHANT_SALT),
+          } });
       }
       if (method === "GET" && sub === "inquiries") {
         const [demo, feedback] = await Promise.all([fsList(env, token, "demo_requests"), fsList(env, token, "training_feedback")]);
@@ -1323,7 +1339,10 @@ User Query: "${body.query}"`;
         if (body.usageLimit !== undefined) patch.usageLimit = body.usageLimit ? Number(body.usageLimit) : null;
         if (body.applicablePlan !== undefined) patch.applicablePlan = String(body.applicablePlan);
         if (body.discountType !== undefined) patch.discountType = String(body.discountType);
-        if (body.discountValue !== undefined) { patch.discountValue = Number(body.discountValue) || 0; patch.discountPercent = patch.discountValue; }
+        if (body.discountValue !== undefined) {
+          patch.discountValue = Number(body.discountValue) || 0;
+          patch.discountPercent = (body.discountType || patch.discountType) === "fixed" ? 0 : patch.discountValue;
+        }
         if (body.active !== undefined) patch.status = body.active ? "active" : "inactive";
         if (body.expiry !== undefined) patch.expiryDate = body.expiry;
         const ok = await fsPatch(env, token, `coupons/${couponAction[1]}`, patch);
@@ -1644,7 +1663,7 @@ function corsOrigin(env: Env, origin: string | null): string | null {
 export async function onRequest(ctx: Ctx): Promise<Response> {
   const url = new URL(ctx.request.url);
   const path = url.pathname.replace(/^\/api\/?/, "");
-  const needsCors = path.startsWith("admin/") || path === "site-settings" || path === "coupons/validate" || path === "notifications";
+  const needsCors = path.startsWith("admin/") || path === "site-settings" || path === "coupons/validate" || path === "notifications" || path === "offers";
   const origin = corsOrigin(ctx.env, ctx.request.headers.get("origin"));
   if (needsCors && ctx.request.method.toUpperCase() === "OPTIONS") {
     if (!origin) return new Response(null, { status: 403 });

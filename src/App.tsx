@@ -1,6 +1,5 @@
 import {setHistoryScope} from "./lib/history";
 import {getActiveWorkspace} from "./lib/workspaces";
-import {pullSettingsFromCloud,pullWorkspacesFromCloud} from "./lib/cloudStore";
 import {WorkspaceFiles} from "./pages/WorkspaceFiles";
 import {DeadlineDesk} from "./pages/DeadlineDesk";
 import "./pages/desk.css";
@@ -34,6 +33,7 @@ import { Options } from './pages/Options';
 import { ContactSales } from './pages/ContactSales';
 import { Terms, Privacy, Disclaimer } from './pages/LegalPages';
 import { CookieBanner } from './components/Footer';
+import { AnnouncementPopup } from './components/AnnouncementPopup';
 
 import { updatePageSEO } from './lib/seo';
 import { startAnalytics, auth, logout, onAuthStateChanged, User } from './lib/auth';
@@ -322,7 +322,6 @@ export default function App() {
   React.useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setHistoryScope(user?.uid,getActiveWorkspace().id);
-      if(user){void pullSettingsFromCloud();void pullWorkspacesFromCloud();}
       setCurrentUser(user);
       if (user && currentPage === "landing" && !resource && !location.hash) {
         setCurrentPage("dashboard");
@@ -333,7 +332,7 @@ export default function App() {
     return () => unsubscribe();
   }, [currentPage]);
 
-  if(currentPage==="landing")return <Landing onEnter={()=>setCurrentPage("dashboard")}/>
+  if(currentPage==="landing")return <><Landing onEnter={()=>setCurrentPage("dashboard")}/><AnnouncementPopup/></>
   const home=()=>location.assign("/")
   if(currentPage==="integrations")return <PublicFrame><Integrations back={home}/></PublicFrame>
   if(currentPage==="contact-sales")return <PublicFrame><ContactSales onBack={home}/></PublicFrame>
@@ -466,6 +465,7 @@ export default function App() {
           </AnimatePresence>
         </div>
         <CookieBanner onAccept={startAnalytics} />
+        <AnnouncementPopup />
 
         <AnimatePresence>
           {swipeIndicator && (
