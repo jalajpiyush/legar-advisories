@@ -1,12 +1,17 @@
 import React, { useEffect, useRef, useState } from "react";
-import { X, Check, PartyPopper, AlertCircle, Clock, Zap, Loader2 } from "lucide-react";
+import { X, Check, Sparkles, AlertCircle, Clock, Zap, Loader2, ArrowRight, ShieldCheck, Crown } from "lucide-react";
 import { auth, db } from "../lib/auth";
 import { doc, collection, onSnapshot } from "firebase/firestore";
 import { activatePayUPlan } from "../services/payuService";
 
-// Plan popups: kharidne par success, expiry/renew reminder, aur limit khatm
-// hone par upgrade popup. Design site ki bhasha mein hai (premium light,
-// kaala pill button, gol card); maujuda UI nahi badla gaya, sirf ye joda hai.
+// Plan popups: purchase success, expiry/renew reminder and limit-reached
+// upgrade popup. Designed in the website's own visual language — cream
+// (#F6F5F0 / #FAF9F5), warm hairline borders (#EBE7DF), Playfair Display
+// headings, Inter body, black pill buttons — so it feels like a native
+// part of the UI. Behaviour is unchanged: success shows only after the
+// server confirms the plan is active, renew reminders show once a day,
+// the limit popup stays quiet for 15 minutes after closing, and admins
+// never see these popups.
 const ADMIN_EMAILS = ["legaladvisoriesofficial@gmail.com", "jalaj5475@gmail.com"];
 const PLAN_FEATURES: Record<string, string[]> = {
   individual: ["500 AI chats/month", "100 document uploads", "Contract analysis", "Legal notice review", "Export PDF", "Priority support"],
@@ -36,8 +41,8 @@ function fmtDate(ms: number) {
 }
 function todayKey() { return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }); }
 
-// 429 (limit) wale API jawab pakdo taaki har feature (chat/research/
-// drafting/document) par ek hi popup aaye, sirf error text nahi.
+// Catch 429 (limit) API responses so every feature (chat, research,
+// drafting, documents) shows the same popup instead of plain error text.
 let fetchPatched = false;
 function patchFetchForLimit() {
   if (fetchPatched || typeof window === "undefined") return;
@@ -56,6 +61,29 @@ function patchFetchForLimit() {
     return res;
   };
 }
+
+const POPUP_CSS = `
+@keyframes la-popup-backdrop { from { opacity: 0; } to { opacity: 1; } }
+@keyframes la-popup-rise {
+  from { opacity: 0; transform: translateY(18px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes la-popup-row {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes la-popup-ring {
+  from { opacity: 0; transform: scale(0.82); }
+  to { opacity: 1; transform: scale(1); }
+}
+.la-popup-backdrop { animation: la-popup-backdrop 0.35s ease-out both; }
+.la-popup-card { animation: la-popup-rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.la-popup-icon { animation: la-popup-ring 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both; }
+.la-popup-row { animation: la-popup-row 0.4s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .la-popup-backdrop, .la-popup-card, .la-popup-icon, .la-popup-row { animation: none; }
+}
+`;
 
 export function PlanPopups() {
   const [popup, setPopup] = useState<Popup | null>(null);
@@ -94,8 +122,8 @@ export function PlanPopups() {
   const status = String(profile?.subscriptionStatus || profile?.subscription_status || "").toLowerCase();
   const paidActive = key !== "free" && status === "active" && exp > Date.now();
 
-  // Payment se wapsi: success par pehle "activate ho raha hai", server se
-  // active confirm hone par hi success popup. Fail par saaf popup.
+  // Return from payment: on success show "activating" first; the success
+  // popup appears only once the server confirms the plan is active.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const st = params.get("status");
@@ -111,7 +139,7 @@ export function PlanPopups() {
     else setPopup({ kind: "failed" });
   }, []);
 
-  // Activating: proof se activate karwao + profile realtime se confirm karo.
+  // Activating: activate from the payment proof, confirm via realtime profile.
   useEffect(() => {
     if (popup?.kind !== "activating" || !user) return;
     let cancelled = false;
@@ -123,12 +151,12 @@ export function PlanPopups() {
           await activatePayUPlan(JSON.parse(raw));
         }
       } catch (e: any) {
-        if (!cancelled) setPopup({ kind: "failed", message: e?.message || "Plan activate nahi ho paya. Agar paisa kat gaya hai to support se sampark karein, paisa surakshit rahega." });
+        if (!cancelled) setPopup({ kind: "failed", message: e?.message || "We could not activate your plan. If your payment went through, please contact support — your money is safe." });
       }
     })();
     const timer = setTimeout(() => {
       if (!cancelled && popupRef.current?.kind === "activating") {
-        setPopup({ kind: "failed", message: "Payment confirm hone mein samay lag raha hai. Kuch der baad Billing page par plan check karein; paisa kata hai to plan activate ho jayega, warna support se sampark karein." });
+        setPopup({ kind: "failed", message: "Your payment is taking a little longer to confirm. Please check your plan on the Billing page in a few minutes — if the payment went through, your plan will be activated, otherwise please contact support." });
       }
     }, 45000);
     return () => { cancelled = true; clearTimeout(timer); };
@@ -141,7 +169,7 @@ export function PlanPopups() {
     }
   }, [popup?.kind, paidActive]);
 
-  // Expiry reminder (3 din pehle) aur expired popup: din mein ek baar.
+  // Expiry reminder (3 days before) and expired popup: once a day.
   useEffect(() => {
     if (!user || !profile || isAdmin || popupRef.current) return;
     if (key === "free" || !exp) return;
@@ -155,7 +183,7 @@ export function PlanPopups() {
     setPopup({ kind });
   }, [user, profile, isAdmin, key, exp, status, paidActive]);
 
-  // Limit popup (429): band karne ke baad 15 minute dobara pareshan nahi karega.
+  // Limit popup (429): after closing, it stays quiet for 15 minutes.
   useEffect(() => {
     const onLimit = (e: any) => {
       if (isAdmin || popupRef.current) return;
@@ -177,127 +205,162 @@ export function PlanPopups() {
     setPopup(null);
   };
 
-  const btnPrimary = "flex-1 py-[11px] px-5 rounded-[10px] text-[14px] font-medium bg-black dark:bg-white text-white dark:text-black hover:bg-[#1a1a1a] dark:hover:bg-gray-200 transition-colors";
-  const btnGhost = "flex-1 py-[11px] px-5 rounded-[10px] text-[14px] font-medium border border-[#E5E5E5] dark:border-neutral-700 bg-white dark:bg-neutral-800 text-black dark:text-white hover:bg-gray-50 dark:hover:bg-neutral-700 transition-colors";
+  const btnPrimary = "flex-1 inline-flex items-center justify-center gap-2 py-[12px] px-5 rounded-full text-[14px] font-medium bg-black dark:bg-white text-white dark:text-black hover:bg-[#1a1a1a] dark:hover:bg-gray-200 active:scale-[0.99] transition-all shadow-sm";
+  const btnGhost = "flex-1 inline-flex items-center justify-center gap-2 py-[12px] px-5 rounded-full text-[14px] font-medium border border-[#E5E0D5] dark:border-neutral-700 bg-white/70 dark:bg-neutral-800 text-black dark:text-white hover:bg-[#F6F5F0] dark:hover:bg-neutral-700 active:scale-[0.99] transition-all";
+
+  const Eyebrow = ({ children }: { children: React.ReactNode }) => (
+    <div className="flex items-center justify-center gap-2.5">
+      <span className="h-px w-7 bg-[#D8D2C4] dark:bg-neutral-700" />
+      <span className="text-[10.5px] font-semibold uppercase tracking-[0.22em] text-[#8A8378] dark:text-neutral-500">{children}</span>
+      <span className="h-px w-7 bg-[#D8D2C4] dark:bg-neutral-700" />
+    </div>
+  );
+
+  const IconBadge = ({ tone, children }: { tone: "dark" | "amber" | "red" | "cream"; children: React.ReactNode }) => (
+    <div className="la-popup-icon relative mx-auto w-[68px] h-[68px]">
+      <div className={`absolute inset-0 rounded-full border ${tone === "dark" ? "border-[#E7E0CF] dark:border-neutral-700" : "border-[#EBE7DF] dark:border-neutral-800"}`} />
+      <div className={`absolute inset-[5px] rounded-full flex items-center justify-center shadow-sm ${
+        tone === "dark" ? "bg-black text-[#E9D9B8]" :
+        tone === "amber" ? "bg-[#FDF6E3] dark:bg-amber-900/25 text-amber-600 dark:text-amber-400" :
+        tone === "red" ? "bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400" :
+        "bg-[#F6F5F0] dark:bg-neutral-800 text-black dark:text-white"
+      }`}>
+        {children}
+      </div>
+    </div>
+  );
+
+  const Heading = ({ children }: { children: React.ReactNode }) => (
+    <h2 className="mt-5 text-center text-[27px] sm:text-[30px] leading-[1.15] font-medium tracking-tight text-[#1F1F1F] dark:text-white font-serif">{children}</h2>
+  );
+  const Body = ({ children }: { children: React.ReactNode }) => (
+    <p className="mt-3 text-center text-[14.5px] leading-relaxed text-[#666666] dark:text-neutral-400">{children}</p>
+  );
+  const Strong = ({ children }: { children: React.ReactNode }) => (
+    <span className="font-semibold text-[#1F1F1F] dark:text-white">{children}</span>
+  );
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-3 sm:p-6 bg-black/40 backdrop-blur-[2px]" role="dialog" aria-modal="true" onClick={popup.kind === "activating" ? undefined : close}>
-      <div className="w-full max-w-[440px] max-h-[92dvh] overflow-y-auto rounded-[24px] bg-white dark:bg-neutral-900 border border-[#E5E5E5] dark:border-neutral-800 shadow-2xl p-6 sm:p-7 relative" onClick={(e) => e.stopPropagation()}>
-        {popup.kind !== "activating" && (
-          <button onClick={close} aria-label="Band karo" className="absolute top-3.5 right-3.5 p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-neutral-200 hover:bg-gray-100 dark:hover:bg-neutral-800">
-            <X className="w-4.5 h-4.5" />
-          </button>
-        )}
+    <div className="la-popup-backdrop fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-3 sm:p-6 bg-[#1F1F1F]/45 backdrop-blur-[3px]" role="dialog" aria-modal="true" onClick={popup.kind === "activating" ? undefined : close}>
+      <style>{POPUP_CSS}</style>
+      <div className="la-popup-card w-full max-w-[460px] max-h-[92dvh] overflow-y-auto rounded-[28px] bg-gradient-to-b from-[#FAF9F5] to-white dark:from-neutral-900 dark:to-neutral-900 border border-[#EBE7DF] dark:border-neutral-800 shadow-[0_24px_70px_-18px_rgba(31,31,31,0.35)] relative" onClick={(e) => e.stopPropagation()}>
+        {/* Gold hairline, like the premium accents across the site */}
+        <div className="h-[3px] rounded-t-[28px] bg-gradient-to-r from-transparent via-[#C6A87C] to-transparent" />
+        <div className="px-6 pt-7 pb-7 sm:px-8 sm:pt-8 sm:pb-8">
+          {popup.kind !== "activating" && (
+            <button onClick={close} aria-label="Close" className="absolute top-4 right-4 p-1.5 rounded-full text-gray-400 hover:text-gray-700 dark:hover:text-neutral-200 hover:bg-[#F6F5F0] dark:hover:bg-neutral-800 transition-colors">
+              <X className="w-[18px] h-[18px]" />
+            </button>
+          )}
 
-        {popup.kind === "activating" && (
-          <div className="text-center py-4">
-            <div className="mx-auto w-14 h-14 rounded-full bg-[#F3F4F6] dark:bg-neutral-800 flex items-center justify-center">
-              <Loader2 className="w-7 h-7 text-black dark:text-white animate-spin" />
+          {popup.kind === "activating" && (
+            <div className="py-3">
+              <IconBadge tone="cream"><Loader2 className="w-7 h-7 animate-spin" /></IconBadge>
+              <div className="mt-5"><Eyebrow>Payment received</Eyebrow></div>
+              <Heading>Activating your plan…</Heading>
+              <Body>Just a few seconds. The moment it is confirmed, every feature unlocks instantly. Please keep this page open.</Body>
             </div>
-            <h2 className="mt-4 text-[22px] font-semibold tracking-tight text-black dark:text-white font-serif">Payment mil gaya, plan activate ho raha hai…</h2>
-            <p className="mt-2 text-[14px] text-[#666666] dark:text-neutral-400 leading-snug">Bas kuch second. Confirm hote hi saare feature turant khul jayenge, page band mat karo.</p>
-          </div>
-        )}
+          )}
 
-        {popup.kind === "success" && (
-          <div>
-            <div className="mx-auto w-14 h-14 rounded-full bg-[#E8F5E9] dark:bg-green-900/30 flex items-center justify-center">
-              <PartyPopper className="w-7 h-7 text-green-700 dark:text-green-400" />
+          {popup.kind === "success" && (
+            <div>
+              <IconBadge tone="dark"><Sparkles className="w-7 h-7" /></IconBadge>
+              <div className="mt-5"><Eyebrow>Welcome to {planName}</Eyebrow></div>
+              <Heading>Your plan is now active</Heading>
+              <Body>
+                <Strong>{planName}</Strong> is live
+                {exp ? <> until <Strong>{fmtDate(exp)}</Strong> ({daysLeft} {daysLeft === 1 ? "day" : "days"})</> : null}.
+                Everything is unlocked and ready to use.
+              </Body>
+              {features.length > 0 && (
+                <div className="mt-6 rounded-[20px] bg-[#F6F5F0] dark:bg-neutral-800/60 border border-[#EBE7DF] dark:border-neutral-800 px-5 py-4">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.2em] text-[#8A8378] dark:text-neutral-500 mb-3">Now unlocked for you</div>
+                  <ul className="space-y-2.5">
+                    {features.map((f, i) => (
+                      <li key={i} className="la-popup-row flex items-start gap-3 text-[13.5px] text-[#333333] dark:text-neutral-300" style={{ animationDelay: `${0.15 + i * 0.07}s` }}>
+                        <span className="mt-[1px] w-[18px] h-[18px] rounded-full bg-black dark:bg-white text-white dark:text-black flex items-center justify-center shrink-0">
+                          <Check className="w-3 h-3" strokeWidth={3} />
+                        </span>
+                        <span className="leading-snug">{f}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <div className="mt-7 flex gap-3">
+                <button onClick={close} className={btnGhost}>Close</button>
+                <button onClick={goDashboard} className={btnPrimary}>Go to Dashboard <ArrowRight className="w-4 h-4" /></button>
+              </div>
             </div>
-            <h2 className="mt-4 text-center text-[24px] font-semibold tracking-tight text-black dark:text-white font-serif">Badhai ho! Plan active ho gaya</h2>
-            <p className="mt-2 text-center text-[14.5px] text-[#666666] dark:text-neutral-400 leading-snug">
-              <span className="font-semibold text-black dark:text-white">{planName}</span> plan ab chalu hai
-              {exp ? <> — <span className="font-semibold text-black dark:text-white">{fmtDate(exp)}</span> tak ({daysLeft} din)</> : null}.
-              Saare feature turant unlock ho gaye hain.
-            </p>
-            {features.length > 0 && (
-              <ul className="mt-5 space-y-2.5 rounded-2xl bg-[#FAFAFA] dark:bg-neutral-800/60 border border-[#E5E5E5] dark:border-neutral-800 p-4">
-                {features.map((f, i) => (
-                  <li key={i} className="flex items-start gap-2.5 text-[13.5px] text-[#333333] dark:text-neutral-300">
-                    <Check className="w-4 h-4 text-green-600 shrink-0 mt-0.5" /><span className="leading-tight">{f}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="mt-6 flex gap-3">
-              <button onClick={close} className={btnGhost}>Band karo</button>
-              <button onClick={goDashboard} className={btnPrimary}>Dashboard jao</button>
-            </div>
-          </div>
-        )}
+          )}
 
-        {popup.kind === "failed" && (
-          <div>
-            <div className="mx-auto w-14 h-14 rounded-full bg-red-50 dark:bg-red-900/20 flex items-center justify-center">
-              <AlertCircle className="w-7 h-7 text-red-600 dark:text-red-400" />
+          {popup.kind === "failed" && (
+            <div>
+              <IconBadge tone="red"><AlertCircle className="w-7 h-7" /></IconBadge>
+              <div className="mt-5"><Eyebrow>Payment</Eyebrow></div>
+              <Heading>Payment not completed</Heading>
+              <Body>{popup.message || "Your plan has not been activated and no money was charged for this attempt. You can try again whenever you are ready."}</Body>
+              <div className="mt-7 flex gap-3">
+                <button onClick={close} className={btnGhost}>Close</button>
+                <button onClick={goBilling} className={btnPrimary}>Try again <ArrowRight className="w-4 h-4" /></button>
+              </div>
             </div>
-            <h2 className="mt-4 text-center text-[24px] font-semibold tracking-tight text-black dark:text-white font-serif">Payment poora nahi hua</h2>
-            <p className="mt-2 text-center text-[14.5px] text-[#666666] dark:text-neutral-400 leading-snug">
-              {popup.message || "Plan active nahi hua hai aur is koshish mein paisa nahi kata hai. Dobara try karke plan le sakte ho."}
-            </p>
-            <div className="mt-6 flex gap-3">
-              <button onClick={close} className={btnGhost}>Band karo</button>
-              <button onClick={goBilling} className={btnPrimary}>Dobara try karo</button>
-            </div>
-          </div>
-        )}
+          )}
 
-        {popup.kind === "expiring" && (
-          <div>
-            <div className="mx-auto w-14 h-14 rounded-full bg-amber-50 dark:bg-amber-900/20 flex items-center justify-center">
-              <Clock className="w-7 h-7 text-amber-600 dark:text-amber-400" />
+          {popup.kind === "expiring" && (
+            <div>
+              <IconBadge tone="amber"><Clock className="w-7 h-7" /></IconBadge>
+              <div className="mt-5"><Eyebrow>{planName}</Eyebrow></div>
+              <Heading>Your plan ends soon</Heading>
+              <Body>
+                Only <Strong>{daysLeft} {daysLeft === 1 ? "day" : "days"}</Strong> left
+                {exp ? <> — it runs until <Strong>{fmtDate(exp)}</Strong></> : null}.
+                Renew now and your features keep working without a break.
+              </Body>
+              <div className="mt-7 flex gap-3">
+                <button onClick={close} className={btnGhost}>Later</button>
+                <button onClick={goBilling} className={btnPrimary}>Renew plan <ArrowRight className="w-4 h-4" /></button>
+              </div>
             </div>
-            <h2 className="mt-4 text-center text-[24px] font-semibold tracking-tight text-black dark:text-white font-serif">Plan khatm hone wala hai</h2>
-            <p className="mt-2 text-center text-[14.5px] text-[#666666] dark:text-neutral-400 leading-snug">
-              Tumhara <span className="font-semibold text-black dark:text-white">{planName}</span> plan sirf{" "}
-              <span className="font-semibold text-black dark:text-white">{daysLeft} din</span> aur chalega
-              {exp ? <> ({fmtDate(exp)} tak)</> : null}. Abhi renew kar lo taaki feature bina ruke chalte rahein.
-            </p>
-            <div className="mt-6 flex gap-3">
-              <button onClick={close} className={btnGhost}>Baad mein</button>
-              <button onClick={goBilling} className={btnPrimary}>Renew karo</button>
-            </div>
-          </div>
-        )}
+          )}
 
-        {popup.kind === "expired" && (
-          <div>
-            <div className="mx-auto w-14 h-14 rounded-full bg-amber-50 dark:bg-amber-900/20 flex items-center justify-center">
-              <Clock className="w-7 h-7 text-amber-600 dark:text-amber-400" />
+          {popup.kind === "expired" && (
+            <div>
+              <IconBadge tone="amber"><Clock className="w-7 h-7" /></IconBadge>
+              <div className="mt-5"><Eyebrow>{planName}</Eyebrow></div>
+              <Heading>Your plan has ended</Heading>
+              <Body>
+                Your <Strong>{planName}</Strong> plan{exp ? <> ended on <Strong>{fmtDate(exp)}</Strong></> : " has ended"}, so the free limit applies for now.
+                Renew and every feature unlocks again instantly.
+              </Body>
+              <div className="mt-5 flex items-center justify-center gap-2 text-[13px] text-[#666666] dark:text-neutral-400">
+                <ShieldCheck className="w-4 h-4 text-green-700 dark:text-green-400" />
+                Your data and history are safe — nothing is deleted.
+              </div>
+              <div className="mt-7 flex gap-3">
+                <button onClick={close} className={btnGhost}>Close</button>
+                <button onClick={goBilling} className={btnPrimary}>Renew plan <ArrowRight className="w-4 h-4" /></button>
+              </div>
             </div>
-            <h2 className="mt-4 text-center text-[24px] font-semibold tracking-tight text-black dark:text-white font-serif">Plan khatm ho gaya hai</h2>
-            <p className="mt-2 text-center text-[14.5px] text-[#666666] dark:text-neutral-400 leading-snug">
-              Tumhara <span className="font-semibold text-black dark:text-white">{planName}</span> plan
-              {exp ? <> {fmtDate(exp)} ko</> : null} khatm ho gaya, ab free limit lagu hai.
-              Ghabrao mat — tumhara data aur history delete nahi hoga, sab surakshit hai.
-              Renew karte hi saare feature turant phir khul jayenge.
-            </p>
-            <div className="mt-6 flex gap-3">
-              <button onClick={close} className={btnGhost}>Band karo</button>
-              <button onClick={goBilling} className={btnPrimary}>Renew karo</button>
-            </div>
-          </div>
-        )}
+          )}
 
-        {popup.kind === "limit" && (
-          <div>
-            <div className="mx-auto w-14 h-14 rounded-full bg-[#F3F4F6] dark:bg-neutral-800 flex items-center justify-center">
-              <Zap className="w-7 h-7 text-black dark:text-white" />
+          {popup.kind === "limit" && (
+            <div>
+              <IconBadge tone="dark"><Crown className="w-7 h-7" /></IconBadge>
+              <div className="mt-5"><Eyebrow>{paidActive ? planName : "Free plan"}</Eyebrow></div>
+              <Heading>{paidActive ? "You've reached this month's limit" : "You've reached today's free limit"}</Heading>
+              <Body>
+                {paidActive
+                  ? "Your plan's limit for this month is complete. Upgrade now and higher — or unlimited — features unlock instantly, with no waiting for next month."
+                  : "Your free limit for today is complete, and it refreshes tomorrow. Upgrade now and keep going without a pause — more chats, research and document features unlock instantly."}
+              </Body>
+              <div className="mt-7 flex gap-3">
+                <button onClick={close} className={btnGhost}>{paidActive ? "Close" : "Continue tomorrow"}</button>
+                <button onClick={goBilling} className={btnPrimary}><Zap className="w-4 h-4" /> View plans</button>
+              </div>
             </div>
-            <h2 className="mt-4 text-center text-[24px] font-semibold tracking-tight text-black dark:text-white font-serif">
-              {paidActive ? "Is mahine ki limit khatm ho gayi" : "Aaj ki free limit khatm ho gayi"}
-            </h2>
-            <p className="mt-2 text-center text-[14.5px] text-[#666666] dark:text-neutral-400 leading-snug">
-              {paidActive
-                ? "Tumhare plan ki is mahine ki limit poori ho gayi hai. Bada plan lene par turant zyada/unlimited feature khul jayenge, bina agle mahine ka intezaar kiye."
-                : "Aaj ki muft limit poori ho gayi hai, kal phir mil jayegi. Plan le lo to turant zyada/unlimited chat, research aur document feature khul jayenge — bina ruke chala sakte ho."}
-            </p>
-            <div className="mt-6 flex gap-3">
-              <button onClick={close} className={btnGhost}>{paidActive ? "Band karo" : "Kal use karunga"}</button>
-              <button onClick={goBilling} className={btnPrimary}>Plan dekho</button>
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );
