@@ -1488,6 +1488,7 @@ function corsOrigin(env: Env, origin: string | null): string | null {
   if (!origin) return null;
   const configured = (env.ADMIN_ORIGIN || "").split(",").map((o) => o.trim()).filter(Boolean);
   const allowed = configured.length ? configured : [
+    "https://legal-advisories-admin-portal.pages.dev",
     "https://legal-advisories-admin.pages.dev",
     "http://localhost:5173",
     "http://localhost:4173",
