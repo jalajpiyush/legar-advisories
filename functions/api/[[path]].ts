@@ -456,6 +456,7 @@ async function callOpenAIStream(env: Env, messages: Msg[], system: string, opts:
         body: JSON.stringify({
           model, stream: true,
           messages: [{ role: "system", content: system }, ...messages.map((m) => ({ role: m.role === "model" ? "assistant" : m.role, content: String(m.content || "") }))],
+          ...(model.startsWith("gpt-6") ? { reasoning_effort: opts.reasoningEffort || "low" } : {}),
         }),
       });
       if (!r.ok || !r.body) { const t = await r.text().catch(() => ""); if (r.status === 404 || r.status === 400 || /model/i.test(t)) continue; return null; }
@@ -463,14 +464,20 @@ async function callOpenAIStream(env: Env, messages: Msg[], system: string, opts:
       let buf = "";
       const out = new ReadableStream({
         async pull(c) {
-          const { done, value } = await reader.read();
-          if (done) { c.close(); return; }
-          buf += dec.decode(value, { stream: true });
-          const lines = buf.split("\n"); buf = lines.pop() || "";
-          for (const line of lines) {
-            const t = line.trim(); if (!t.startsWith("data:")) continue;
-            const data = t.slice(5).trim(); if (data === "[DONE]") continue;
-            try { const j = JSON.parse(data); const delta = j?.choices?.[0]?.delta?.content || ""; if (delta) c.enqueue(enc.encode(delta)); } catch {}
+          // Jab tak kuch enqueue na ho ya stream khatm na ho, padhte raho —
+          // reasoning wale khali tukdon par rukne se stream atak jata tha.
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) { c.close(); return; }
+            buf += dec.decode(value, { stream: true });
+            const lines = buf.split("\n"); buf = lines.pop() || "";
+            let sent = false;
+            for (const line of lines) {
+              const t = line.trim(); if (!t.startsWith("data:")) continue;
+              const data = t.slice(5).trim(); if (data === "[DONE]") continue;
+              try { const j = JSON.parse(data); const delta = j?.choices?.[0]?.delta?.content || ""; if (delta) { c.enqueue(enc.encode(delta)); sent = true; } } catch {}
+            }
+            if (sent) return;
           }
         },
         cancel() { reader.cancel().catch(() => {}); },
