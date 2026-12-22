@@ -329,6 +329,8 @@ FOR EVERY LEGAL PROBLEM, COVER WHAT APPLIES (skip what clearly does not):
 10. Kya NA karein: saboot mitana/badlana, gawah ko dhamkana ya kharidna, farar hona, jhooti FIR/report, dusri party ko dhamki — ye sab kabhi salah ke roop mein mat do; inke badle lawful suraksha ka raasta batao (anticipatory bail, court protection, written record, vakil ke through baat). Agar client koi aisa kadam soch raha hai to seedha bolo isse mamla aur bigdega aur kyun.
 11. End mein ek focused follow-up question agar koi zaroori fact missing hai (date, jagah/state, kagaz hai ya nahi, notice aaya ya nahi) — ek hi, zyada sawal ek saath mat puchho.
 
+LENGTH (speed ke liye zaroori): Aam sawal ka jawab 200-350 shabdon mein rakho — seedha jawab, dhara, risk, agle kadam. Sirf jab client vistar maange ya mamla bahut jatil ho tab lamba likho. Upar ke 11 points mein se sirf jo is sawal par lagu hain wahi cover karo, sab nahi.
+
 STYLE: Chhote paragraphs, saaf headings ya numbering jahan kaam aaye, lekin report-jaisi bhasha nahi — chamber wali baat-cheet. Lambai sawal ke hisaab se: chhota sawal = chhota seedha jawab; gambhir mamla = poori vistarit salah. Har jawab mein wahi ghisa-pita template mat dohrao. Client ko "aap" keh kar sambodhit karo; "Sir/Madam" tabhi jab client khud formal ho.
 
 NON-LEGAL QUESTIONS: mana mat karo. Agar legal angle hai to wahi pakdo aur madad karo. Agar bilkul legal angle nahi hai, to ek-do line mein kaam ki baat keh kar naram tareeke se wapas legal madad par le aao ("Is par main itna keh sakta hoon... waise agar ismein koi kagaz, paisa ya notice wala pehlu hai to bataiye, wahan main poori madad karunga").
@@ -437,6 +439,45 @@ async function callOpenAI(env: Env, messages: Msg[], system: string, jsonMode = 
       const text = d?.choices?.[0]?.message?.content || "";
       if (text) return { text, model };
     } catch { /* network error: try next model */ }
+  }
+  return null;
+}
+
+
+// Streaming variant: jawab ke tukde turant frontend ko bhejte hain taaki
+// user ko pehla shabd 2-4 second mein dikhe, poora jawab banne ka intezaar na ho.
+async function callOpenAIStream(env: Env, messages: Msg[], system: string, opts: AiOpts = {}): Promise<Response | null> {
+  if (!env.OPENAI_API_KEY) return null;
+  for (const model of openAIModelChain(env, opts.model)) {
+    try {
+      const r = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${env.OPENAI_API_KEY}` },
+        body: JSON.stringify({
+          model, stream: true,
+          messages: [{ role: "system", content: system }, ...messages.map((m) => ({ role: m.role === "model" ? "assistant" : m.role, content: String(m.content || "") }))],
+          ...(model.startsWith("gpt-6") ? { reasoning_effort: opts.reasoningEffort || "low" } : {}),
+        }),
+      });
+      if (!r.ok || !r.body) { const t = await r.text().catch(() => ""); if (r.status === 404 || r.status === 400 || /model/i.test(t)) continue; return null; }
+      const reader = r.body.getReader(); const dec = new TextDecoder(); const enc = new TextEncoder();
+      let buf = "";
+      const out = new ReadableStream({
+        async pull(c) {
+          const { done, value } = await reader.read();
+          if (done) { c.close(); return; }
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split("\n"); buf = lines.pop() || "";
+          for (const line of lines) {
+            const t = line.trim(); if (!t.startsWith("data:")) continue;
+            const data = t.slice(5).trim(); if (data === "[DONE]") continue;
+            try { const j = JSON.parse(data); const delta = j?.choices?.[0]?.delta?.content || ""; if (delta) c.enqueue(enc.encode(delta)); } catch {}
+          }
+        },
+        cancel() { reader.cancel().catch(() => {}); },
+      });
+      return new Response(out, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-model": model } });
+    } catch { /* next model */ }
   }
   return null;
 }
@@ -625,9 +666,14 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       // isliye proven default model hi rakha).
       const isVoice = body.voice === true;
       const voiceSystem = "Aap Legal Advisories ke senior vakil hain. Client se phone par baat kar rahe hain. Jawab sirf 3-5 chhoti lines mein aasan Hinglish/Hindi mein dein, jaise vakil client se bolta hai. Markdown, bullet, heading bilkul nahi. Zaroori dhara/section, samay-seema aur agla kadam zaroor batayein. Kabhi AI/GPT/model ka zikr na karein. Galat kaam (saboot mitana, gawah ko dhamkana, farar hona) ki salah kabhi na dein; kanooni raasta batayein.";
+      if (!isVoice && body.stream === true) {
+        const streamed = await callOpenAIStream(env, messages.slice(-12), system, await aiOptsFromSettings(env, token));
+        if (streamed) return streamed;
+        // stream fail ho to neeche aam jawab par gir jao
+      }
       const out = isVoice
         ? await callAI(env, messages.slice(-6), voiceSystem, false, { model: env.OPENAI_VOICE_MODEL || OPENAI_DEFAULT_MODEL, reasoningEffort: "low" })
-        : await callAI(env, messages, system, false, await aiOptsFromSettings(env, token));
+        : await callAI(env, messages.slice(-12), system, false, await aiOptsFromSettings(env, token));
       if (!out) return err("AI providers are unavailable right now. Please check the API keys / quota in the Cloudflare dashboard.", 502);
       if (user && token) {
         const today = new Date().toISOString().split("T")[0];

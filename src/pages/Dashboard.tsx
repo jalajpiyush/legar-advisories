@@ -1,10 +1,3 @@
-import {chatSeed} from "../lib/chatSeed";
-import {AppPicker,destinations,matchingApps,reviewDraft} from "../components/ChatApps";
-import {Blocks as AppsIcon, Paperclip, FileSearch, Mail} from "lucide-react";
-import "./chat.css";
-import {ArrowUp as SendArrow,SlidersHorizontal, BrainCircuit, LoaderCircle as Busy} from "lucide-react";
-import {Mark as ChatMark} from "../components/AppMarks";
-import {exportToWord as saveChatWord} from "../lib/exportUtils";
 import React, { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { 
@@ -191,7 +184,7 @@ export function Dashboard({
         "What are the interim compensation rules under Section 143A?"
       ];
     }
-    if (c.includes('bns') || c.includes('ipc') || c.includes('criminal') || c.split(/[^a-z]+/).includes('fir')) {
+    if (c.includes('bns') || c.includes('ipc') || c.includes('criminal') || c.includes('fir')) {
       return [
         "What are the bail provisions under BNSS 2023?",
         "How to file a zero-FIR under Section 173 BNSS?",
@@ -247,7 +240,7 @@ export function Dashboard({
   const [knowledgeSuggestions, setKnowledgeSuggestions] = useState<{concepts: string[], precedents: string[], templates: string[]}>({concepts: [], precedents: [], templates: []});
   
   
-  const { isVoiceMode, voiceState, startVoiceMode, stopVoiceMode } = useLiveVoice();
+  const { isVoiceMode, voiceState, voiceStatus, lastQuestion, lastAnswer, startVoiceMode, stopVoiceMode } = useLiveVoice();
   
   const recognitionRef = useRef<any>(null);
   const isLoadingRef = useRef(false);
@@ -334,16 +327,11 @@ export function Dashboard({
       }
     }
   };
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const sourcesRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
-  React.useEffect(()=>{
-    if(chatSeed.current){
-      setPrompt(chatSeed.current.prompt);
-      setUploadedFiles(chatSeed.current.files);
-      chatSeed.current=null;
-    }
-  },[]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -354,7 +342,7 @@ export function Dashboard({
         newFiles.push(files[i]);
       }
       setUploadedFiles(prev => [...prev, ...newFiles]);
-
+      setSourcesOpen(false);
       e.target.value = '';
     }
   };
@@ -416,38 +404,7 @@ export function Dashboard({
   }, [prompt]);
   const [isLoading, setIsLoading] = useState(false);
   useEffect(() => { isLoadingRef.current = isLoading; }, [isLoading]);
-  const [chatHistory, setChatHistory] = useState<{role: 'user' | 'model', content: string, citations?: CitationData[] | any[], model?: string, displayText?:string, elapsed?:number, roleName?: string}[]>([]);
-
-  const [matter,setMatter]=useState("");
-  const [format,setFormat]=useState("");
-  const [panel,setPanel]=useState("");
-  const [destination, selectDestination] = useState<number|null>(null);
-  const [activeApp, highlightApp] = useState(0);
-  const mention = prompt.match(/(?:^|\s)@([a-z]*)$/i);
-  const matches = matchingApps(mention?.[1] || "");
-  const pickApp = (id:number) => {
-    selectDestination(id);
-    setPanel("");
-    setPrompt(prompt.replace(/(^|\s)@[a-z]*$/i,"$1"));
-    textareaRef.current?.focus();
-  };
-  useEffect(()=>{
-    const showApps = () => {
-      highlightApp(0);
-      setPanel("apps");
-      textareaRef.current?.focus();
-    };
-    window.addEventListener("chat-apps",showApps);
-    return ()=>window.removeEventListener("chat-apps",showApps);
-  },[]);
-  const panelRef=useRef<HTMLDivElement>(null);
-  useEffect(()=>{
-    const close=(e:PointerEvent)=>{if(!panelRef.current?.contains(e.target as Node) && !textareaRef.current?.contains(e.target as Node))setPanel("")};
-    const escape=(e:KeyboardEvent)=>{if(e.key==="Escape")setPanel("")};
-    document.addEventListener("pointerdown",close);
-    document.addEventListener("keydown",escape);
-    return ()=>{document.removeEventListener("pointerdown",close);document.removeEventListener("keydown",escape)};
-  },[]);
+  const [chatHistory, setChatHistory] = useState<{role: 'user' | 'model', content: string, citations?: CitationData[] | any[], model?: string, roleName?: string}[]>([]);
 
   useEffect(() => {
     if (chatHistory.length === 0 && user?.uid) {
@@ -466,13 +423,7 @@ export function Dashboard({
     }
   }, [chatHistory.length, user?.uid]);
 
-  const pendingChat = useRef<AbortController | null>(null);
-  const cancelChat = () => {
-    pendingChat.current?.abort();
-    pendingChat.current = null;
-    setIsLoading(false);
-  };
-  useEffect(()=>()=>{pendingChat.current?.abort();pendingChat.current=null},[]);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [currentHistoryId, setCurrentHistoryId] = useState<string | null>(null);
   
   const [showIncognitoToast, setShowIncognitoToast] = useState<{show: boolean, active: boolean}>({ show: false, active: false });
@@ -507,10 +458,6 @@ export function Dashboard({
 
   useEffect(() => {
     if (currentChatId) {
-      if(currentChatId===currentHistoryId)return;
-      setIsIncognito(false);
-      cancelChat();
-      selectDestination(null);setMatter("");setPanel("");setFormat("");
       const item = getHistoryItem(currentChatId);
       if (item && item.messages) {
         setChatHistory(item.messages as any[]);
@@ -530,12 +477,12 @@ export function Dashboard({
   }, [currentChatId]);
 
   const handleNewChat = () => {
-    cancelChat();
-    selectDestination(null);setMatter(""); setPanel(""); setFormat("");
     setChatHistory([]);
     setCurrentHistoryId(null);
     setPrompt("");
     setUploadedFiles([]);
+    setSelectedTags([]);
+    setIsDeepResearch(false);
     if (onChatIdChange) onChatIdChange(null);
     setTimeout(() => {
       if (textareaRef.current) {
@@ -576,17 +523,45 @@ export function Dashboard({
     };
   }, [onChatIdChange]);
 
+  const [isVaultModalOpen, setIsVaultModalOpen] = useState(false);
   useEffect(() => {
-    const stream=messagesEndRef.current?.parentElement;
-    if(!stream)return;
-    const answer=stream.querySelectorAll<HTMLElement>(".chat-meta");
-    const latest=answer[answer.length-1]?.parentElement;
-    if(chatHistory.at(-1)?.role==="model" && latest){
-      stream.scrollTop+=Math.max(0,Math.min(latest.getBoundingClientRect().top-stream.getBoundingClientRect().top-16, latest.getBoundingClientRect().bottom-stream.getBoundingClientRect().bottom+10));
-    } else stream.scrollTop=stream.scrollHeight;
+    messagesEndRef.current?.scrollIntoView({ behavior: "auto" });
   }, [chatHistory]);
+  const [isKbModalOpen, setIsKbModalOpen] = useState(false);
+
+  const [promptsOpen, setPromptsOpen] = useState(false);
+  const promptsRef = useRef<HTMLDivElement>(null);
+  
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const customizeRef = useRef<HTMLDivElement>(null);
+  
+  const [isDeepResearch, setIsDeepResearch] = useState(false);
+
+  const toggleTag = (tag: string) => {
+    setSelectedTags(prev => prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]);
+  };
+
+  const getTagClass = (tag: string) => `flex items-center gap-1.5 text-[12px] font-medium border px-3 py-1.5 rounded-lg shadow-2xs transition-colors cursor-pointer ${selectedTags.includes(tag) ? 'border-neutral-900 dark:border-neutral-200 bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900' : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 hover:border-neutral-300 dark:hover:border-neutral-700 hover:text-neutral-900 dark:hover:text-neutral-200'}`;
+  const getTagSuffix = (tag: string) => <span className="opacity-60 text-[11px] font-mono ml-0.5">{selectedTags.includes(tag) ? '✓' : '+'}</span>;
+  const getDropdownSourceClass = (tag: string, additionalClasses: string = "") => `w-full flex items-center px-3 py-2 rounded-lg transition-colors ${selectedTags.includes(tag) ? 'bg-neutral-100 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 font-semibold' : 'hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-800 dark:text-neutral-200 font-medium'} ${additionalClasses}`;
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (sourcesRef.current && !sourcesRef.current.contains(event.target as Node)) {
+        setSourcesOpen(false);
+      }
+      if (promptsRef.current && !promptsRef.current.contains(event.target as Node)) {
+        setPromptsOpen(false);
+      }
+      if (customizeRef.current && !customizeRef.current.contains(event.target as Node)) {
+        setCustomizeOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
   const handleAskLegalAdvisories = async (overridePrompt?: string | React.MouseEvent | any) => {
-    const started=performance.now();setPanel("");
     const isEvent = overridePrompt && typeof overridePrompt === 'object' && 'preventDefault' in overridePrompt;
     const currentPromptText = typeof overridePrompt === 'string' 
       ? overridePrompt 
@@ -601,8 +576,6 @@ export function Dashboard({
     const currentPrompt = currentPromptText || "Please review the attached file(s).";
     const currentFiles = [...uploadedFiles];
     
-    const controller = new AbortController();
-    pendingChat.current = controller;
     setIsLoading(true);
 
     try {
@@ -624,19 +597,16 @@ export function Dashboard({
       });
 
       const fileParts = await Promise.all(fileDataPromises);
-      if(controller.signal.aborted)return;
       
       let finalContent = currentPrompt;
-      if(destination!==null && destination<5){
-        const kind=destination<2?"email body":destination<4?"calendar event description":"document";
-        finalContent+="\n\nFormat the response as "+kind+" for "+destinations[destination]+". Return only the draft. Do not claim it was sent or saved.";
-      }
-      if(matter.trim()) finalContent+="\n\nMatter: "+matter.trim();
-      if(format) finalContent+="\nResponse style: "+format;
       if (currentFiles.length > 0) {
         finalContent += "\n\n" + currentFiles.map(f => `[Attached File: ${f.name}]`).join("\n");
       }
-      const userMessage = { role: 'user' as const, content: finalContent, displayText: currentPrompt + currentFiles.map(f=>'\n'+f.name).join('') };
+      if (selectedTags.length > 0) {
+        finalContent += "\n\n[Selected Sources: " + selectedTags.join(", ") + "]";
+      }
+
+      const userMessage = { role: 'user' as const, content: finalContent };
       setChatHistory(prev => [...prev, userMessage]);
       setPrompt("");
       setUploadedFiles([]);
@@ -654,18 +624,18 @@ export function Dashboard({
         // Continue even if token retrieval fails
       }
 
-      if(controller.signal.aborted)return;
-      const timeoutId = setTimeout(() => controller.abort(), 40000);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 90000);
 
       const res = await fetch("/api/chat", {
         method: "POST",
         signal: controller.signal,
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
-          messages: [...chatHistory.map(({role,content,displayText})=>({role,content:displayText||content})), userMessage],
-          incognito: isIncognito,
+          messages: [...chatHistory, userMessage],
           files: fileParts,
           role: chatRole,
+          stream: true,
           model: 'gemini-3.1-flash-lite',
           practiceSettings: {
             jurisdiction: localStorage.getItem('legal_advisories_jurisdiction') || 'Supreme Court of India',
@@ -676,7 +646,6 @@ export function Dashboard({
       });
       clearTimeout(timeoutId);
 
-      if(pendingChat.current!==controller)return;
       let hId = currentHistoryId;
       if (!isIncognito) {
         if (!hId) {
@@ -692,22 +661,35 @@ export function Dashboard({
         throw new Error(errorData.error || `Server responded with status ${res.status}`);
       }
 
-      const data = await res.json();
-      if(pendingChat.current!==controller)return;
-      const aiContent = data.message?.content || data.reply;
-      if(!aiContent)throw new Error("No response was generated.");
-      if(destination!==null && (data.message?.content || data.reply)){
-        const subject = destination<2 ? aiContent.match(/^Subject:\s*([^\n]+)\n+/i) : null;
-        reviewDraft(destination,subject?.[1] || matter.trim() || "Legal Advisories",subject ? aiContent.slice(subject[0].length) : aiContent);
-        selectDestination(null);
+      let aiContent = "";
+      let modelUsed = res.headers.get('x-model') || (geminiModel === 'auto' ? 'gemini-3.1-flash-lite' : geminiModel);
+      let roleName = 'Legal Advisories Counsel';
+      const ctype = res.headers.get('content-type') || '';
+      if (ctype.includes('text/plain') && res.body) {
+        // Streaming: jawab ke tukde aate hi screen par dikhao
+        setChatHistory(prev => [...prev, { role: 'model' as const, content: '' }]);
+        const reader = res.body.getReader(); const dec = new TextDecoder();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          aiContent += dec.decode(value, { stream: true });
+          const snapshot = aiContent;
+          setChatHistory(prev => { const copy = [...prev]; copy[copy.length - 1] = { ...copy[copy.length - 1], content: snapshot }; return copy; });
+        }
+        if (!aiContent) throw new Error('Jawab khali aaya, dobara try karein.');
+        // streaming wala placeholder hatao, neeche poora message citations ke saath lagega
+        setChatHistory(prev => prev.slice(0, -1));
+      } else {
+        const data = await res.json();
+        aiContent = data.message?.content || data.reply || "Error parsing response.";
+        modelUsed = data.message?.model || modelUsed;
+        roleName = data.message?.roleName || roleName;
       }
-      const modelUsed = data.message?.model || (geminiModel === 'auto' ? 'gemini-3.1-flash-lite' : geminiModel);
-      const roleName = data.message?.roleName || 'Legal Advisories Counsel';
       
       // Automatic Legal Document detection for split-screen studio
       // CRITICAL: Document Studio only auto-opens when drafting an instrument, not for everyday conversations
       const parsedDoc = parseLegalDocument(aiContent, currentPrompt, chatRole);
-      if (parsedDoc.isDraft && destination===null) {
+      if (parsedDoc.isDraft) {
         setActiveStudioDoc({ title: parsedDoc.title, content: parsedDoc.cleanContent });
         if (window.innerWidth >= 1024) {
           setIsStudioOpen(true);
@@ -721,7 +703,6 @@ export function Dashboard({
         content: aiContent, 
         citations: extractedCitations,
         model: modelUsed,
-        elapsed: performance.now()-started,
         roleName: roleName
       };
 
@@ -733,7 +714,6 @@ export function Dashboard({
         return newHistory;
       });
     } catch (error: any) {
-      if(pendingChat.current!==controller)return;
       console.error(error);
       const isNetworkError = error.message.includes("Load failed") || error.message.includes("Failed to fetch");
       const errorMsg = { 
@@ -742,7 +722,6 @@ export function Dashboard({
           ? `**Error:** Failed to connect to the server. The server might be restarting or updating. Please wait a few seconds and try again.\n\nDetails: ${error.message}`
           : `**Error:** Failed to connect to the Legal Advisories backend.\n\nDetails: ${error.message}` 
       };
-      setPrompt(currentPrompt);setUploadedFiles(currentFiles);
       setChatHistory(prev => {
         const newHistory = [...prev, errorMsg];
         if (currentHistoryId && !isIncognito) {
@@ -751,7 +730,7 @@ export function Dashboard({
         return newHistory;
       });
     } finally {
-      if(pendingChat.current===controller){pendingChat.current=null;setIsLoading(false)}
+      setIsLoading(false);
     }
   };
 
@@ -831,7 +810,7 @@ export function Dashboard({
                     : 'text-neutral-500 dark:text-neutral-400'
                 }`}>
                   {showIncognitoToast.active 
-                    ? 'History paused · AI providers still process requests'
+                    ? 'Private session · Chats will not be saved' 
                     : 'Standard mode · Chats saved to your private history'}
                 </span>
               </div>
@@ -855,13 +834,13 @@ export function Dashboard({
       {/* Left Pane: Advisory Chat Container */}
       <div 
         style={isStudioOpen && activeStudioDoc ? { width: `calc(${splitRatio}% - 4px)` } : undefined}
-        className={`chat-pane flex flex-1 flex-col items-center h-full overflow-y-auto ${
+        className={`flex flex-1 flex-col items-center h-full overflow-y-auto ${
           isStudioOpen && activeStudioDoc 
             ? 'px-4 lg:px-6 pt-20 md:pt-14 pb-6 min-w-0 w-full relative' 
             : 'pt-24 [@media(max-height:500px)]:pt-16 md:pt-16 px-4 md:px-8 w-full pb-6 relative'
         }`}
       >
-        <div className="chat-options absolute top-4 right-4 sm:top-6 sm:right-6 z-40 flex items-center gap-2">
+        <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-40 flex items-center gap-2">
           {activeStudioDoc && (
             <button
               onClick={() => setIsStudioOpen(!isStudioOpen)}
@@ -911,7 +890,11 @@ ${msg.content}`).join('\n\n---\n\n')}
             if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
             toastTimerRef.current = setTimeout(() => setShowIncognitoToast(prev => ({ ...prev, show: false })), 4000);
             
-            handleNewChat();
+            if (newState) {
+              setChatHistory([]);
+              setCurrentHistoryId(null);
+              if (onChatIdChange) onChatIdChange(null);
+            }
           }}
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all border shadow-2xs cursor-pointer ${
             isIncognito 
@@ -925,21 +908,24 @@ ${msg.content}`).join('\n\n---\n\n')}
         </button>
       </div>
 
-      {chatHistory.length===0 && <section className="chat-intro">
-        <img src="/favicon.svg?v=original" alt="Legal Advisories" width="42" height="42"/>
-        <h1>What are you working on?</h1>
-        <p>Start with a question, attach a document or choose an app.</p>
-        <div>{([
-          [FileSearch,"Review a contract","Flag risks and obligations","Review the attached contract for risks and suggest revisions."],
-          [Mail,"Draft an email","Prepare a client update","Draft a client update about "],
-          [Scale,"Research a question","Find relevant authorities","Research this legal question and cite relevant authorities: "]
-        ] as const).map(([Icon,label,hint,value])=>
-          <button key={label} onClick={()=>{setPrompt(value);textareaRef.current?.focus()}}><Icon size={18}/><strong>{label}</strong><small>{hint}</small></button>)}</div>
-      </section>}
+      {/* ChatGPT-style Clean Zero-State Greeting */}
+      {chatHistory.length === 0 && (
+        <div className="flex-1 flex flex-col items-center justify-center -mt-8 sm:-mt-12 w-full max-w-[800px] text-center px-4 my-auto">
+          <div className="w-12 h-12 rounded-2xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 flex items-center justify-center font-serif text-2xl font-bold mb-4 shadow-sm select-none">
+            L
+          </div>
+          <h1 className="text-3xl sm:text-4xl md:text-5xl font-serif text-neutral-900 dark:text-neutral-100 tracking-tight font-normal mb-2.5">
+            {getGreeting()}, {firstName}
+          </h1>
+          <p className="text-sm sm:text-base text-neutral-500 dark:text-neutral-400 max-w-lg">
+            How can I assist your legal research, drafting, or advisory practice today?
+          </p>
+        </div>
+      )}
       
       {/* ChatGPT-style Conversation Stream */}
       {chatHistory.length > 0 && (
-        <div className="chat-stream w-full max-w-[800px] mb-8 space-y-7">
+        <div className="w-full max-w-[800px] mb-8 space-y-7">
           {chatHistory.map((msg, idx) => {
             const docInfo = parseLegalDocument(msg.content);
             const citations = (msg.citations && msg.citations.length > 0) 
@@ -950,7 +936,7 @@ ${msg.content}`).join('\n\n---\n\n')}
               return (
                 <div key={idx} className="flex justify-end w-full">
                   <div className="max-w-[85%] sm:max-w-[75%] bg-neutral-100 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-3xl px-5 py-3.5 text-[15px] sm:text-[16px] leading-relaxed shadow-2xs break-words">
-                    <div className="whitespace-pre-wrap">{msg.displayText||msg.content}</div>
+                    <div className="whitespace-pre-wrap">{msg.content}</div>
                   </div>
                 </div>
               );
@@ -960,7 +946,14 @@ ${msg.content}`).join('\n\n---\n\n')}
             return (
               <div key={idx} className="w-full space-y-3 text-left">
                 {/* Header identity */}
-                <div className="chat-meta"><BrainCircuit size={17}/> Legal Advisories {msg.elapsed!=null && <span>· Responded in {(msg.elapsed/1000).toFixed(1)}s</span>}</div>
+                <div className="flex items-center gap-2.5 text-xs text-neutral-500 dark:text-neutral-400 font-medium select-none">
+                  <div className="w-6 h-6 rounded-full bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 flex items-center justify-center font-serif font-bold text-[12px] shadow-xs">
+                    L
+                  </div>
+                  <span className="font-semibold text-neutral-800 dark:text-neutral-200">Legal Advisories</span>
+                  <span className="text-neutral-300 dark:text-neutral-600">·</span>
+                  <span className="text-neutral-500 dark:text-neutral-400 capitalize">{chatRole} Counsel</span>
+                </div>
 
                 {/* Drafted Legal Instrument Banner (if detected) */}
                 {docInfo.isLegalDoc && (
@@ -1053,10 +1046,6 @@ ${msg.content}`).join('\n\n---\n\n')}
                 )}
 
                 {/* ChatGPT-style Action Toolbar (Copy, Read Aloud / Talk, Feedback, Studio View) */}
-                {msg.roleName && <div className="chat-actions">
-                  <button onClick={()=>saveChatWord("Legal Advisories",msg.content)}><ChatMark id={4}/>Download Word</button>
-                  <button onClick={()=>window.dispatchEvent(new CustomEvent("navigate",{detail:{page:"integrations",draft:{title:"Legal Advisories",content:msg.content}}}))}><ChatMark id={0}/><ChatMark id={1}/>Use in apps</button>
-                </div>}
                 <div className="flex items-center justify-between pt-2 border-t border-neutral-100 dark:border-neutral-800/70 text-neutral-400">
                   <div className="flex items-center gap-1">
                     {/* Copy button */}
@@ -1105,7 +1094,7 @@ ${msg.content}`).join('\n\n---\n\n')}
                 </div>
 
                 {/* 2-Way Conversational Follow-up Chips (Only on the latest assistant message) */}
-                {idx === chatHistory.length - 1 && msg.roleName && (
+                {idx === chatHistory.length - 1 && (
                   <div className="pt-3 space-y-1.5">
                     <div className="text-[11px] font-semibold text-neutral-400 dark:text-neutral-500 uppercase tracking-wider">
                       Suggested Next Steps
@@ -1117,7 +1106,7 @@ ${msg.content}`).join('\n\n---\n\n')}
                           onClick={() => handleAskLegalAdvisories(suggestion)}
                           className="text-xs px-3 py-1.5 rounded-full border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 hover:border-blue-500 dark:hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-all text-neutral-700 dark:text-neutral-300 shadow-2xs hover:shadow-xs cursor-pointer text-left"
                         >
-                          {suggestion}
+                          💬 {suggestion}
                         </button>
                       ))}
                     </div>
@@ -1127,14 +1116,64 @@ ${msg.content}`).join('\n\n---\n\n')}
             );
           })}
 
-          {isLoading && <div role="status" className="chat-meta thinking"><BrainCircuit size={18}/>Preparing your response…</div>}
           <div ref={messagesEndRef} />
+
+          {/* ChatGPT-style Loading State */}
+          {isLoading && (
+            <div className="w-full space-y-3 text-left">
+              <div className="flex items-center gap-2.5 text-xs text-neutral-500 dark:text-neutral-400 font-medium select-none">
+                <div className="w-6 h-6 rounded-full bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 flex items-center justify-center font-serif font-bold text-[12px] shadow-xs">
+                  L
+                </div>
+                <span className="font-semibold text-neutral-800 dark:text-neutral-200">Legal Advisories</span>
+                <span className="text-neutral-300 dark:text-neutral-600">·</span>
+                <span className="text-neutral-500 dark:text-neutral-400">Thinking...</span>
+              </div>
+              <div className="flex items-center gap-1.5 py-1">
+                <div className="w-2.5 h-2.5 bg-neutral-400 dark:bg-neutral-500 rounded-full animate-bounce"></div>
+                <div className="w-2.5 h-2.5 bg-neutral-400 dark:bg-neutral-500 rounded-full animate-bounce" style={{ animationDelay: "0.2s" }}></div>
+                <div className="w-2.5 h-2.5 bg-neutral-400 dark:bg-neutral-500 rounded-full animate-bounce" style={{ animationDelay: "0.4s" }}></div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
       {/* Main Prompt Container */}
-      <div className="chat-dock w-full mt-auto shrink-0">
-        <div className="chat-box dark:bg-neutral-950 border border-gray-200 dark:border-neutral-800/80 rounded-xl sm:rounded-2xl p-3 sm:p-4 flex flex-col relative focus-within:ring-2 focus-within:ring-gray-200 dark:ring-neutral-800 dark:focus-within:ring-neutral-700 transition-all shadow-[0_2px_12px_rgb(0,0,0,0.02)]">
+      <div className="w-full max-w-[800px] mt-auto shrink-0">
+        {/* Top actions */}
+        {chatHistory.length === 0 && (
+          <div className="flex items-center justify-center gap-4 md:gap-6 mb-3 px-1 text-[13px] md:text-[14px] font-semibold text-gray-900 dark:text-neutral-100 w-full">
+            <div className="relative group shrink-0 snap-start">
+              <button className="flex items-center gap-2 hover:text-gray-600 dark:text-neutral-400 transition-colors">
+                <Folder className="w-[18px] h-[18px] opacity-80" /> Choose project
+                <ChevronDown className="w-4 h-4 ml-1 opacity-50" />
+              </button>
+              <div className="absolute left-0 mt-2 w-56 bg-white dark:bg-neutral-900 rounded-xl shadow-lg border border-gray-100 dark:border-neutral-800 py-1.5 z-50 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all">
+                <div className="px-3 py-2 text-xs font-semibold text-gray-400 dark:text-neutral-500 uppercase tracking-wider">Recent Projects</div>
+                <div className="px-4 py-2 text-[13px] text-gray-500 dark:text-neutral-400 italic">No recent projects</div>
+                <div className="h-px bg-gray-100 dark:bg-neutral-800 my-1"></div>
+                <button className="w-full text-left px-4 py-2 text-[14px] font-medium text-blue-600 hover:bg-blue-50 transition-colors">+ Create New Project</button>
+              </div>
+            </div>
+            
+            <div className="relative group shrink-0 snap-start">
+              <button className="flex items-center gap-2 hover:text-gray-600 dark:text-neutral-400 transition-colors">
+                <Briefcase className="w-[18px] h-[18px] opacity-80" /> Set client matter
+                <ChevronDown className="w-4 h-4 ml-1 opacity-50" />
+              </button>
+              <div className="absolute left-0 mt-2 w-56 bg-white dark:bg-neutral-900 rounded-xl shadow-lg border border-gray-100 dark:border-neutral-800 py-1.5 z-50 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all">
+                <div className="px-3 py-2 text-xs font-semibold text-gray-400 dark:text-neutral-500 uppercase tracking-wider">Active Matters</div>
+                <div className="px-4 py-2 text-[13px] text-gray-500 dark:text-neutral-400 italic">No active matters</div>
+                <div className="h-px bg-gray-100 dark:bg-neutral-800 my-1"></div>
+                <button className="w-full text-left px-4 py-2 text-[14px] font-medium text-blue-600 hover:bg-blue-50 transition-colors">View All Matters</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Input area */}
+        <div className="bg-[#f9f9fa] dark:bg-neutral-950 border border-gray-200 dark:border-neutral-800/80 rounded-xl sm:rounded-2xl p-3 sm:p-4 flex flex-col relative focus-within:ring-2 focus-within:ring-gray-200 dark:ring-neutral-800 dark:focus-within:ring-neutral-700 transition-all shadow-[0_2px_12px_rgb(0,0,0,0.02)]">
           {uploadedFiles.length > 0 && (
             <div className="flex flex-wrap gap-2 mb-4">
               {uploadedFiles.map((file, index) => (
@@ -1148,55 +1187,27 @@ ${msg.content}`).join('\n\n---\n\n')}
               ))}
             </div>
           )}
-          {destination!==null && <div className="selected-destination">
-            <button className="app-token" onClick={()=>selectDestination(null)} title="Remove selected app"><ChatMark id={destination}/>{destinations[destination]}<X size={13}/></button>
-            {prompt.trim() && !uploadedFiles.length
-              ? <button className="use-text" onClick={()=>reviewDraft(destination,matter.trim()||"Legal Advisories",prompt)} title="Review your text without sending it to AI">Use my text <ArrowUpRight size={14}/></button>
-              : <small>Review after reply</small>}
-          </div>}
           <textarea 
             ref={textareaRef}
             value={prompt}
-            aria-label="Chat message"
-            onChange={(e) => {
-              const typed=e.target.value;
-              const token=typed.match(/(^|\s)@([a-z]+)\s$/i);
-              if(token){
-                const ids=matchingApps(token[2]);
-                if(ids.length===1){
-                  selectDestination(ids[0]);
-                  setPrompt(typed.slice(0,-token[2].length-2));
-                  setPanel("");return;
-                }
-              }
-              setPrompt(typed);
-              highlightApp(0);
-              setPanel(/(^|\s)@[a-z]*$/i.test(e.target.value)?"apps":"");
-            }}
+            onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={(e) => {
-              if(e.nativeEvent.isComposing)return;
-              if(panel==="apps" && matches.length){
-                if(e.key==="ArrowDown"||e.key==="ArrowUp"){
-                  e.preventDefault();highlightApp((activeApp+(e.key==="ArrowDown"?1:-1)+matches.length)%matches.length);return;
-                }
-                if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();pickApp(matches[activeApp]??matches[0]);return;}
-              }
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 handleAskLegalAdvisories();
               }
             }}
-            placeholder={destination===null?"Ask anything or type @ for apps…":"Describe what to prepare for "+destinations[destination]+"…"}
+            placeholder="Ask Legal Advisories anything..."
             className="w-full bg-transparent resize-none outline-none text-gray-800 dark:text-neutral-200 placeholder:text-gray-400 dark:text-neutral-500 dark:placeholder:text-neutral-500 dark:text-neutral-500 text-[15px] sm:text-[16px] leading-relaxed font-medium overflow-y-auto"
             style={{ minHeight: '24px', maxHeight: '200px' }}
             disabled={isLoading}
             rows={1}
           />
           
-          <div ref={panelRef} className="flex items-end sm:items-center justify-between w-full mt-2 pt-1">
+          <div className="flex items-end sm:items-center justify-between w-full mt-2 pt-1">
             {/* Left side tools */}
             <div className="flex items-center gap-1 sm:gap-2 text-gray-500 dark:text-neutral-400">
-              <div className="relative shrink-0">
+              <div className="relative shrink-0" ref={sourcesRef}>
                 <input 
                   type="file" 
                   ref={fileInputRef} 
@@ -1205,24 +1216,84 @@ ${msg.content}`).join('\n\n---\n\n')}
                   onChange={handleFileUpload} 
                 />
                 <button 
-                  onClick={()=>fileInputRef.current?.click()} title="Attach files" className="chat-style"><Paperclip size={17}/></button>
+                  onClick={() => setSourcesOpen(!sourcesOpen)}
+                  className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-200 dark:bg-neutral-700/60 dark:hover:bg-neutral-700/60 text-gray-700 dark:text-neutral-300 transition-colors"
+                  title="Add files"
+                >
+                  <Plus className="w-5 h-5" />
+                </button>
+
+                {/* Sources Dropdown */}
+                {sourcesOpen && (
+                  <div className="absolute bottom-full left-0 mb-2 w-[280px] bg-white dark:bg-neutral-900 rounded-xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-gray-100 dark:border-neutral-800 py-2 z-50 text-[14px] max-h-[60vh] overflow-y-auto">
+                    <div className="px-1 py-1 border-b border-gray-100 dark:border-neutral-800 mb-1">
+                      <button 
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          fileInputRef.current?.click();
+                        }}
+                        className="w-full flex items-center gap-3 px-3 py-2 hover:bg-gray-50 dark:bg-neutral-800 rounded-lg text-gray-800 dark:text-neutral-200 font-medium"
+                      >
+                        <Plus className="w-[18px] h-[18px] text-gray-500 dark:text-neutral-400" /> Upload files
+                      </button>
+                      <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleTag('iManage'); }} className={getDropdownSourceClass('iManage', 'justify-between')}>
+                        <div className="flex items-center gap-3">
+                          <div className="w-[18px] h-[18px] bg-blue-600 rounded-full flex items-center justify-center text-[10px] text-white font-bold">m</div>
+                          Add from iManage
+                        </div>
+                        {selectedTags.includes('iManage') && <Check className="w-4 h-4 text-gray-900 dark:text-neutral-100" />}
+                      </button>
+                      <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); setIsVaultModalOpen(true); setSourcesOpen(false); }} className="w-full flex items-center justify-between px-3 py-2 hover:bg-gray-50 dark:bg-neutral-800 rounded-lg text-gray-800 dark:text-neutral-200 font-medium transition-colors">
+                        <div className="flex items-center gap-3"><Folder className="w-[18px] h-[18px] text-gray-500 dark:text-neutral-400" /> Add from Vault project</div>
+                        <ChevronRight className="w-[18px] h-[18px] text-gray-400 dark:text-neutral-500" />
+                      </button>
+                      <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); setIsKbModalOpen(true); setSourcesOpen(false); }} className="w-full flex items-center justify-between px-3 py-2 hover:bg-gray-50 dark:bg-neutral-800 rounded-lg text-gray-800 dark:text-neutral-200 font-medium transition-colors">
+                        <div className="flex items-center gap-3"><FileText className="w-[18px] h-[18px] text-gray-500 dark:text-neutral-400" /> Add from Knowledge base</div>
+                        <ChevronRight className="w-[18px] h-[18px] text-gray-400 dark:text-neutral-500" />
+                      </button>
+                    </div>
+                    <div className="px-4 py-2 text-[12px] font-semibold text-gray-500 dark:text-neutral-400 mb-0.5">Sources</div>
+                    <div className="px-1">
+                      <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleTag('Legal Advisories'); }} className={getDropdownSourceClass('Legal Advisories', 'justify-between')}>
+                        <div className="flex items-center gap-3">
+                          <div className="w-[18px] h-[18px] bg-red-600 rounded-full flex items-center justify-center"><div className="w-2 h-2 bg-white dark:bg-neutral-900 rounded-full"></div></div>
+                          Legal Advisories
+                        </div>
+                        {selectedTags.includes('Legal Advisories') && <Check className="w-4 h-4 text-gray-900 dark:text-neutral-100" />}
+                      </button>
+                      <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleTag('Web search'); }} className={getDropdownSourceClass('Web search', 'justify-between')}>
+                        <div className="flex items-center gap-3">
+                          <Globe className="w-[18px] h-[18px] text-blue-500" /> Web search
+                        </div>
+                        {selectedTags.includes('Web search') && <Check className="w-4 h-4 text-gray-900 dark:text-neutral-100" />}
+                      </button>
+                      <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleTag('EDGAR'); }} className={getDropdownSourceClass('EDGAR', 'justify-between')}>
+                        <div className="flex items-center gap-3">
+                          <Building2 className="w-[18px] h-[18px] text-gray-500 dark:text-neutral-400" /> EDGAR
+                        </div>
+                        {selectedTags.includes('EDGAR') && <Check className="w-4 h-4 text-gray-900 dark:text-neutral-100" />}
+                      </button>
+                    </div>
+
+                    <div className="sm:hidden px-1 border-t border-gray-100 dark:border-neutral-800 mt-1 pt-1">
+                      <div className="px-4 py-2 text-[12px] font-semibold text-gray-500 dark:text-neutral-400 mb-0.5">Actions</div>
+                      {chatHistory.length === 0 && (
+                        <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); setIsDeepResearch(!isDeepResearch); setSourcesOpen(false); }} className="w-full flex items-center justify-between px-3 py-2 hover:bg-gray-50 dark:bg-neutral-800 rounded-lg text-gray-800 dark:text-neutral-200 font-medium transition-colors">
+                          <div className="flex items-center gap-3"><Activity className={`w-[18px] h-[18px] ${isDeepResearch ? 'text-blue-600' : 'text-gray-500 dark:text-neutral-400'}`} /> <span className={isDeepResearch ? 'text-blue-600' : ''}>Deep research</span></div>
+                          {isDeepResearch && <Check className="w-[18px] h-[18px] text-blue-600" />}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
-              <button className="chat-style" title="Choose app" aria-expanded={panel==="apps"} onClick={()=>{highlightApp(0);setPanel(panel==="apps"?"":"apps");textareaRef.current?.focus()}}><AppsIcon size={17}/></button>
-              {panel==="apps" && <AppPicker query={mention?.[1]||""} active={activeApp} choose={pickApp} close={()=>setPanel("")}/>}
-              <button title="Matter name" className="matter-btn" aria-expanded={panel==="matter"} onClick={()=>{setPanel(panel==="matter"?"":"matter")}}><Folder size={16}/><span>{matter.trim()||"Matter"}</span><ChevronDown size={13}/></button>
-              {panel==="matter" && <form className="chat-pop" onSubmit={e=>{e.preventDefault();setPanel("")}}>
-                <label>Matter name<input autoFocus value={matter} maxLength={100} onChange={e=>setMatter(e.target.value)} placeholder="Enter a matter name"/></label>
-                <small>Included with your next messages in this chat.</small>
-                <button type="button" onClick={()=>setMatter("")}>Clear</button><button>Done</button>
-              </form>}
-              {panel==="format" && <div className="chat-pop right-0">Response style
-                {["","Concise","Detailed","Checklist"].map(v=><button key={v} aria-pressed={format===v} onClick={()=>{setFormat(v);setPanel("")}}>{v||"Default"}</button>)}
-              </div>}
+
+
             </div>
 
             {/* Right side tools */}
             <div className="flex items-center justify-end gap-1.5 shrink-0">
-              <button className="chat-style" title="Response style" aria-pressed={!!format} onClick={()=>{setPanel(panel==="format"?"":"format")}}><SlidersHorizontal size={16}/></button>
               <button 
                 type="button" 
                 onClick={toggleRecording}
@@ -1242,8 +1313,21 @@ ${msg.content}`).join('\n\n---\n\n')}
               <button 
                 onClick={handleAskLegalAdvisories}
                 disabled={isLoading || (!prompt.trim() && uploadedFiles.length === 0)}
-                aria-label="Send message" className="chat-send">
-                {isLoading?<Busy className="animate-spin" size={17}/>:<SendArrow size={19}/>}
+                className="flex items-center justify-center gap-1 bg-black dark:bg-white text-white dark:text-black px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-[13px] font-semibold hover:bg-gray-800 dark:hover:bg-gray-200 transition-all shadow-[0_2px_8px_rgba(0,0,0,0.12)] hover:shadow-md hover:-translate-y-[1px] active:translate-y-[1px] active:scale-[0.98] disabled:opacity-50 ml-1"
+              >
+                {isLoading ? (
+                  <div className="relative w-4 h-4 flex items-center justify-center shrink-0">
+                    <div className="absolute inset-0 bg-gradient-to-br from-red-500 via-yellow-400 to-green-500 rounded-full animate-spin"></div>
+                    <div className="absolute w-2 h-2 bg-white dark:bg-neutral-900/80 rounded-full blur-[1px]"></div>
+                  </div>
+                ) : (
+                  <div className="relative w-4 h-4 flex items-center justify-center shrink-0">
+                    <div className="absolute inset-0 bg-gradient-to-br from-red-500 via-yellow-400 to-green-500 rounded-full animate-ping opacity-30"></div>
+                    <div className="absolute w-3 h-3 bg-gradient-to-br from-red-500 via-yellow-400 to-green-500 rounded-full animate-pulse shadow-[0_0_10px_rgba(234,179,8,0.6)]"></div>
+                    <div className="absolute w-2 h-2 bg-white dark:bg-neutral-900/80 rounded-full blur-[1px]"></div>
+                  </div>
+                )}
+                <span className="hidden sm:inline">Ask</span>
               </button>
             </div>
           </div>
@@ -1268,7 +1352,112 @@ ${msg.content}`).join('\n\n---\n\n')}
             </div>
           </div>
         )}
+        {/* Selected Sources Segmented Controls */}
+        {chatHistory.length === 0 && (
+          <>
+            <div className="hidden sm:flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 mt-4 sm:mt-5 text-[11px] sm:text-[12px]">
+              <button type="button" onClick={(e) => { e.preventDefault(); toggleTag('iManage'); }} className={getTagClass('iManage')}>
+                <div className="w-3.5 h-3.5 bg-blue-600 rounded-sm flex items-center justify-center text-[9px] text-white font-bold">m</div>
+                iManage {getTagSuffix('iManage')}
+              </button>
+              <button type="button" onClick={(e) => { e.preventDefault(); toggleTag('Legal Advisories'); }} className={getTagClass('Legal Advisories')}>
+                <div className="w-3.5 h-3.5 bg-red-600 rounded-sm flex items-center justify-center"><div className="w-1.5 h-1.5 bg-white dark:bg-neutral-900 rounded-full"></div></div>
+                Legal Advisories {getTagSuffix('Legal Advisories')}
+              </button>
+              <button type="button" onClick={(e) => { e.preventDefault(); toggleTag('Web search'); }} className={getTagClass('Web search')}>
+                <Globe className="w-3.5 h-3.5 text-blue-500" />
+                Web search {getTagSuffix('Web search')}
+              </button>
+              <button type="button" onClick={(e) => { e.preventDefault(); toggleTag('EDGAR'); }} className={getTagClass('EDGAR')}>
+                <Building2 className="w-3.5 h-3.5 text-gray-500 dark:text-neutral-400" />
+                EDGAR {getTagSuffix('EDGAR')}
+              </button>
+              {selectedTags.filter(t => t.startsWith('Vault project:')).map(t => (
+                <button key={t} onClick={() => toggleTag(t)} className={getTagClass(t)}>
+                  <Folder className="w-3.5 h-3.5 text-gray-500 dark:text-neutral-400" />
+                  {t.replace('Vault project: ', '')} {getTagSuffix(t)}
+                </button>
+              ))}
+              {selectedTags.filter(t => t.startsWith('Knowledge base:')).map(t => (
+                <button key={t} onClick={() => toggleTag(t)} className={getTagClass(t)}>
+                  <FileText className="w-3.5 h-3.5 text-gray-500 dark:text-neutral-400" />
+                  {t.replace('Knowledge base: ', '')} {getTagSuffix(t)}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
 
+        {/* Empty placeholder to keep chat input at bottom when history is empty */}
+        {chatHistory.length === 0 && (
+          <div className="flex-1" />
+        )}
+
+        {/* Vault Modal */}
+        {isVaultModalOpen && (
+          <div className="fixed inset-0 bg-black/20 flex items-center justify-center z-[100]">
+            <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl w-[400px] overflow-hidden flex flex-col">
+              <div className="px-4 py-3 border-b flex items-center justify-between">
+                <h3 className="font-semibold text-gray-800 dark:text-neutral-200">Select Vault Project</h3>
+                <button onClick={() => setIsVaultModalOpen(false)} className="text-gray-400 dark:text-neutral-500 hover:text-gray-600 dark:text-neutral-400">
+                  <Plus className="w-5 h-5 rotate-45" />
+                </button>
+              </div>
+              <div className="p-2 max-h-[300px] overflow-y-auto">
+                {['Project Alpha (M&A)', 'Project Horizon (IP)', 'Project Phoenix (Litigation)', 'Project Titan (Compliance)'].map(proj => (
+                  <button 
+                    key={proj}
+                    onClick={() => { 
+                      if (!selectedTags.includes(`Vault project: ${proj}`)) {
+                        setSelectedTags(prev => [...prev, `Vault project: ${proj}`]);
+                      }
+                      setIsVaultModalOpen(false); 
+                    }}
+                    className="w-full flex items-center justify-between text-left px-3 py-2.5 hover:bg-gray-50 dark:bg-neutral-800 rounded-lg text-gray-700 dark:text-neutral-300 font-medium transition-colors"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Folder className="w-[18px] h-[18px] text-gray-400 dark:text-neutral-500" />
+                      {proj}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Knowledge Base Modal */}
+        {isKbModalOpen && (
+          <div className="fixed inset-0 bg-black/20 flex items-center justify-center z-[100]">
+            <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl w-[400px] overflow-hidden flex flex-col">
+              <div className="px-4 py-3 border-b flex items-center justify-between">
+                <h3 className="font-semibold text-gray-800 dark:text-neutral-200">Select Knowledge Base</h3>
+                <button onClick={() => setIsKbModalOpen(false)} className="text-gray-400 dark:text-neutral-500 hover:text-gray-600 dark:text-neutral-400">
+                  <Plus className="w-5 h-5 rotate-45" />
+                </button>
+              </div>
+              <div className="p-2 max-h-[300px] overflow-y-auto">
+                {['Contracts Playbook', 'Employment Law Guidelines', 'Tax Regulations 2024', 'Corporate Governance Memos'].map(kb => (
+                  <button 
+                    key={kb}
+                    onClick={() => { 
+                      if (!selectedTags.includes(`Knowledge base: ${kb}`)) {
+                        setSelectedTags(prev => [...prev, `Knowledge base: ${kb}`]);
+                      }
+                      setIsKbModalOpen(false); 
+                    }}
+                    className="w-full flex items-center justify-between text-left px-3 py-2.5 hover:bg-gray-50 dark:bg-neutral-800 rounded-lg text-gray-700 dark:text-neutral-300 font-medium transition-colors"
+                  >
+                    <div className="flex items-center gap-3">
+                      <FileText className="w-[18px] h-[18px] text-gray-400 dark:text-neutral-500" />
+                      {kb}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
       {/* End of Left Pane (Advisory Chat Container) */}
       </div>
@@ -1347,9 +1536,9 @@ ${msg.content}`).join('\n\n---\n\n')}
                      transition={{ delay: 0.2 }}
                      className="text-lg text-gray-500 dark:text-neutral-400 font-medium"
                    >
-                     {voiceState === 'listening' ? 'Listening... Speak in English or Hinglish' :
+                     {voiceStatus || (voiceState === 'listening' ? 'Listening... Speak in English or Hinglish' :
                       voiceState === 'speaking' ? 'Speaking...' :
-                      voiceState === 'error' ? 'An error occurred' : 'Tap to speak'}
+                      voiceState === 'error' ? 'An error occurred' : 'Tap to speak')}
                    </motion.p>
                 </div>
 
@@ -1373,7 +1562,7 @@ ${msg.content}`).join('\n\n---\n\n')}
                   <motion.button 
                     whileHover={{ scale: 1.05 }}
                     whileTap={{ scale: 0.95 }}
-                    onClick={toggleVoiceMode} aria-label="End voice session"
+                    onClick={() => {}}
                     className={`relative z-10 w-28 h-28 rounded-full flex items-center justify-center text-white shadow-2xl transition-all duration-500 ${
                       voiceState === 'error' ? 'bg-red-500' :
                       'bg-black/90 backdrop-blur-xl border border-white/10'
@@ -1406,26 +1595,26 @@ ${msg.content}`).join('\n\n---\n\n')}
                 <div className="text-center min-h-[120px] w-full max-w-xl px-6">
                    <AnimatePresence mode="wait">
                      <motion.p 
-                       key={prompt || 'empty'}
+                       key={lastQuestion || prompt || 'empty'}
                        initial={{ opacity: 0, y: 10 }}
                        animate={{ opacity: 1, y: 0 }}
                        exit={{ opacity: 0, y: -10 }}
                        className="text-2xl sm:text-3xl text-gray-800 dark:text-neutral-200 font-medium leading-tight tracking-tight"
                      >
-                       {prompt || (voiceState === 'listening' ? "..." : "")}
+                       {lastQuestion || prompt || (voiceState === 'listening' ? "..." : "")}
                      </motion.p>
                    </AnimatePresence>
                    
                    <AnimatePresence>
-                     {voiceState === 'speaking' && chatHistory.length > 0 && chatHistory[chatHistory.length - 1].role === 'model' && (
+                     {(lastAnswer || (voiceState === 'speaking' && chatHistory.length > 0 && chatHistory[chatHistory.length - 1].role === 'model')) && (
                         <motion.div 
                           initial={{ opacity: 0, y: 10 }}
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: -10 }}
                           className="mt-6 p-6 bg-white dark:bg-neutral-900/50 rounded-2xl border border-gray-200 dark:border-neutral-800/50 backdrop-blur-sm shadow-sm"
                         >
-                          <p className="text-lg text-gray-600 dark:text-neutral-400 line-clamp-3 leading-relaxed">
-                            {chatHistory[chatHistory.length - 1].content.replace(/[#*_]/g, '')}
+                          <p className="text-lg text-gray-600 dark:text-neutral-400 leading-relaxed max-h-48 overflow-y-auto">
+                            {(lastAnswer || chatHistory[chatHistory.length - 1]?.content || '').replace(/[#*_]/g, '')}
                           </p>
                         </motion.div>
                      )}
