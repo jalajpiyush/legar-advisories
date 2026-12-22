@@ -83,7 +83,7 @@ async function verifyFirebaseToken(token: string, projectId: string): Promise<an
     const ok = await crypto.subtle.verify(
       "RSASSA-PKCS1-v1_5", key, b64urlToBytes(sig), new TextEncoder().encode(`${h}.${p}`),
     );
-    return ok ? { uid: payload.sub, email: payload.email, name: payload.name } : null;
+    return ok ? { uid: payload.sub, email: payload.email, name: payload.name, emailVerified: payload.email_verified === true } : null;
   } catch {
     return null;
   }
@@ -206,8 +206,11 @@ function adminEmails(env: Env): string[] {
   const fromEnv = (env.ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
   return fromEnv.length ? fromEnv : DEFAULT_ADMIN_EMAILS;
 }
+// email_verified zaroori hai: koi bhi email/password account admin wale email
+// se bana le to bina verification ke admin nahi ban sakta.
 const isAdminUser = (env: Env, user: any) =>
-  !!user?.email && adminEmails(env).includes(String(user.email).toLowerCase());
+  !!user?.email && user.emailVerified === true
+  && adminEmails(env).includes(String(user.email).toLowerCase());
 
 const DEFAULT_SITE_SETTINGS: any = {
   announcement: { enabled: false, title: "", message: "", discountText: "", couponCode: "", ctaText: "", ctaUrl: "" },
@@ -492,7 +495,7 @@ async function callOpenAI(env: Env, messages: Msg[], system: string, jsonMode = 
           model,
           messages: [
             { role: "system", content: system },
-            ...messages.map((m) => ({ role: m.role === "model" ? "assistant" : m.role, content: String(m.content || "") })),
+            ...messages.map((m) => ({ role: m.role === "model" || m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") })),
           ],
           // Reasoning models: keep effort modest for cost/latency on legal Q&A.
           ...(model.startsWith("gpt-6") ? { reasoning_effort: opts.reasoningEffort || "low" } : {}),
@@ -530,7 +533,7 @@ async function callOpenAIStream(env: Env, messages: Msg[], system: string, opts:
         headers: { "content-type": "application/json", authorization: `Bearer ${env.OPENAI_API_KEY}` },
         body: JSON.stringify({
           model, stream: true,
-          messages: [{ role: "system", content: fullSystem }, ...messages.map((m) => ({ role: m.role === "model" ? "assistant" : m.role, content: String(m.content || "") }))],
+          messages: [{ role: "system", content: fullSystem }, ...messages.map((m) => ({ role: m.role === "model" || m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") }))],
           ...(model.startsWith("gpt-6") ? { reasoning_effort: opts.reasoningEffort || "low" } : {}),
           ...(opts.maxTokens ? { max_completion_tokens: opts.maxTokens } : {}),
         }),
@@ -688,6 +691,29 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       return json({ success: false, loginRequired: true,
         error: "Pehle login karein. Login ke baad aapke plan ke hisaab se chat chalegi aur aapka data save rahega." }, 401);
     }
+    // Khaali AI request par usage nahi katna chahiye: pehle input check karo,
+    // phir hi neeche usage reserve hota hai.
+    const hasContent = (v: any): boolean =>
+      typeof v === "string" ? v.trim().length > 0
+      : typeof v === "number" ? true
+      : Array.isArray(v) ? v.some(hasContent)
+      : v && typeof v === "object" ? Object.values(v).some(hasContent)
+      : false;
+    const emptyAiInput =
+      path === "chat"
+        ? !(Array.isArray(body.messages) && body.messages.some((m: any) => typeof m?.content === "string" && m.content.trim()))
+          && !String(body.prompt || body.message || "").trim()
+          && !(Array.isArray(body.files) && body.files.length)
+      : path === "research" ? !String(body.query || "").trim()
+      : path === "draft-document" ? !hasContent(body.schema) && !hasContent(body.formData)
+      : path === "extract-fields" ? !String(body.prompt || "").trim()
+      : path === "legal-docs/ask" ? !String(body.question || "").trim()
+      : (path === "compliances/ai" || path === "contracts/generate" || path === "contracts/smart-feature")
+        ? !hasContent(body)
+      : false;
+    if (emptyAiInput) {
+      return json({ success: false, error: "Pehle apna sawal / details likhein, phir bhejein." }, 400);
+    }
     if (!isAdmin) {
       userDoc = (await fsGet(env, token, `users/${user.uid}`).catch(() => null)) || {};
       if (userDoc.blocked) return json({ success: false, error: "Aapka account band kar diya gaya hai. Support se sampark karein." }, 403);
@@ -719,7 +745,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       const reserved = await fsPatch(env, token, `users/${user.uid}`, patch).catch(() => false);
       if (!reserved && limit >= 0) {
         return json({ success: false,
-          error: "Aapka usage save nahi ho paya, isliye chat roki gayi hai taaki limit galat na ho. Thodi der mein phir try karein." }, 502);
+          error: "Aapka usage save nahi ho paya, isliye chat roki gayi hai taaki limit galat na ho. Thodi der mein phir try karein." }, 503);
       }
       if (reserved) usageReservation = { patch, rollback };
     }
@@ -747,7 +773,15 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
 
     // ----- AI chat -----
     if (method === "POST" && path === "chat") {
-      let messages: Msg[] = Array.isArray(body.messages) ? body.messages : [];
+      // Role whitelist: sirf user/assistant (model -> assistant). Client ka
+      // bheja system/tool role ignore hota hai taaki woh system prompt na badal sake.
+      let messages: Msg[] = (Array.isArray(body.messages) ? body.messages : [])
+        .filter((m: any) => m && typeof m.content === "string" && m.content.trim()
+          && ["user", "assistant", "model"].includes(String(m.role || "").toLowerCase()))
+        .map((m: any) => ({
+          role: String(m.role).toLowerCase() === "user" ? "user" : "assistant",
+          content: m.content,
+        }));
       if (!messages.length && (body.prompt || body.message)) {
         messages = [{ role: "user", content: String(body.prompt || body.message) }];
       }
@@ -794,7 +828,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       const out = isVoice
         ? await callAI(env, messages.slice(-6), voiceSystem, false, { model: env.OPENAI_VOICE_MODEL || OPENAI_DEFAULT_MODEL, reasoningEffort: "low" })
         : await callAI(env, messages.slice(-12), system, false, { ...(await aiOptsFromSettings(env, token)), reasoningEffort: "low" });
-      if (!out) { await rollbackUsage(); return err("AI providers are unavailable right now. Please check the API keys / quota in the Cloudflare dashboard.", 502); }
+      if (!out) { await rollbackUsage(); return err("AI providers are unavailable right now. Please check the API keys / quota in the Cloudflare dashboard.", 503); }
       return json({ message: { content: out.text, model: out.model, role, roleName: rolePrompts[role].name } });
     }
 
@@ -832,7 +866,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
           console.error("[TRANSCRIBE] fetch failed", model, e);
         }
       }
-      return err(`Awaaz samajhne mein dikkat aa gayi (server ${lastStatus || "network"}). Phir boliye.`, 502);
+      return err(`Awaaz samajhne mein dikkat aa gayi (server ${lastStatus || "network"}). Phir boliye.`, 503);
     }
 
     // ----- voice assistant TTS (OpenAI audio; browser speechSynthesis Safari
@@ -869,7 +903,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
           console.error("[TTS] fetch failed", model, e);
         }
       }
-      return err("Awaaz banane mein dikkat aa gayi. Jawab screen par padh sakte hain.", 502);
+      return err("Awaaz banane mein dikkat aa gayi. Jawab screen par padh sakte hain.", 503);
     }
 
     // ----- document analysis (upload) -----
@@ -897,7 +931,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       const system =
         JSON_SYSTEM + " Analyse this legal document like a senior advocate reading a client's papers. Output strictly JSON with keys: 'summary' (string: kagaz asal mein kehta kya hai, aasan bhasha mein), 'risks' (array of strings: client ke liye khatre wali shartein aur unka asar), 'important_clauses' (array of strings), 'explanations' (array of {term, explanation}: mushkil legal shabdon ka aasan matlab), 'improvements' (array of strings: kya badalna chahiye aur sign karne se pehle kya karna chahiye).";
       const out = await callAI(env, [{ role: "user", content: `Analyze this legal document:\n\n${text.slice(0, 40000)}` }], system, true, await aiOptsFromSettings(env, token));
-      if (!out) { await rollbackUsage(); return err("Failed to analyze document: AI providers unavailable.", 502); }
+      if (!out) { await rollbackUsage(); return err("Failed to analyze document: AI providers unavailable.", 503); }
       const a = parseJsonLoose(out.text);
       return json({
         document_id: Date.now(),
@@ -913,7 +947,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       if (aiMissing(env)) { await rollbackUsage(); return err(AI_MISSING_MSG, 500); }
       const prompt = `Client ne ek kagaz diya hai aur usi par sawal puchha hai. Vakil ki tarah kagaz padh kar seedha jawab do, khatre aur fayde dono batao. (Document ID: ${body.document_id})\n\n\n\n${body.documentText ? `Document:\n${String(body.documentText).slice(0, 30000)}\n\n` : ""}Question: ${body.question}`;
       const out = await callAI(env, [{ role: "user", content: prompt }], DOCUMENT_SYSTEM, false, await aiOptsFromSettings(env, token));
-      if (!out) { await rollbackUsage(); return err("Failed to process question", 502); }
+      if (!out) { await rollbackUsage(); return err("Failed to process question", 503); }
       return json({ answer: out.text });
     }
 
@@ -930,7 +964,7 @@ Instructions:
 2. Format nicely using Markdown with headings, paragraphs and numbered lists.
 3. Output ONLY the markdown document, beginning immediately with the # Document Title. No introductory or concluding text.`;
       const out = await callAI(env, [{ role: "user", content: prompt }], DRAFTING_SYSTEM, false, await aiOptsFromSettings(env, token));
-      if (!out) { await rollbackUsage(); return err("Failed to draft document", 502); }
+      if (!out) { await rollbackUsage(); return err("Failed to draft document", 503); }
       return json({ document: out.text, content: out.text });
     }
 
@@ -940,7 +974,7 @@ Instructions:
 Schema: ${JSON.stringify(body.schema || {})}
 User instruction: ${body.prompt || ""}`;
       const out = await callAI(env, [{ role: "user", content: prompt }], JSON_SYSTEM, true, await aiOptsFromSettings(env, token));
-      if (!out) { await rollbackUsage(); return err("Failed to extract fields", 502); }
+      if (!out) { await rollbackUsage(); return err("Failed to extract fields", 503); }
       return json({ extractedData: parseJsonLoose(out.text) });
     }
 
@@ -956,7 +990,7 @@ User instruction: ${body.prompt || ""}`;
 
 User Query: "${body.query}"`;
       const out = await callAI(env, [{ role: "user", content: prompt }], RESEARCH_SYSTEM, false, await aiOptsFromSettings(env, token));
-      if (!out) { await rollbackUsage(); return err("Failed to perform legal research.", 502); }
+      if (!out) { await rollbackUsage(); return err("Failed to perform legal research.", 503); }
       return json({ result: out.text });
     }
 
@@ -971,18 +1005,22 @@ User Query: "${body.query}"`;
       const systemForPath =
         path === "compliances/ai" ? COMPLIANCE_SYSTEM : path === "contracts/generate" ? DRAFTING_SYSTEM : CONTRACT_SYSTEM;
       const out = await callAI(env, [{ role: "user", content: instruction }], systemForPath, false, await aiOptsFromSettings(env, token));
-      if (!out) { await rollbackUsage(); return err("AI providers unavailable", 502); }
+      if (!out) { await rollbackUsage(); return err("AI providers unavailable", 503); }
       return json({ result: out.text, content: out.text, document: out.text });
     }
 
     // ----- feedback / contact demo -----
     if (method === "POST" && path === "feedback") {
+      if (typeof body.message !== "string" || !body.message.trim()
+        || typeof body.isPositive !== "boolean") {
+        return err("Feedback ke liye message aur isPositive (true/false) chahiye.", 400);
+      }
       const entry = {
-        message: body.message ?? null,
-        isPositive: body.isPositive ?? null,
-        reason: body.reason || null,
-        customReason: body.customReason || null,
-        sessionId: body.sessionId || "anonymous",
+        message: body.message.slice(0, 10000),
+        isPositive: body.isPositive,
+        reason: typeof body.reason === "string" ? body.reason.slice(0, 200) : null,
+        customReason: typeof body.customReason === "string" ? body.customReason.slice(0, 500) : null,
+        sessionId: typeof body.sessionId === "string" ? body.sessionId.slice(0, 100) : "anonymous",
         timestamp: new Date().toISOString(),
       };
       // Local JSONL file write from Express is not possible on Workers; store in
@@ -990,11 +1028,32 @@ User Query: "${body.query}"`;
       let saved = false;
       if (user && token) saved = !!(await fsCreate(env, token, "training_feedback", entry).catch(() => null));
       if (!saved) saved = !!(await fsCreatePublic(env, "training_feedback", entry));
-      return json({ success: saved, saved }, saved ? 200 : 502);
+      return json({ success: saved, saved }, saved ? 200 : 503);
     }
 
     if (method === "POST" && path === "contact/demo") {
-      const entry = { ...body, marketing_opt_in: !!body.marketing_opt_in, created_at: Date.now() };
+      if (JSON.stringify(body).length > 20000) return err("Request bahut badi hai.", 413);
+      const strField = (v: any, cap: number) => (typeof v === "string" ? v.trim().slice(0, cap) : "");
+      const demoName = strField(body.name, 120)
+        || [strField(body.first_name, 80), strField(body.last_name, 80)].filter(Boolean).join(" ");
+      const demoEmail = strField(body.email, 200).toLowerCase();
+      if (!demoName) return err("Naam chahiye.", 400);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(demoEmail)) return err("Sahi email chahiye.", 400);
+      // Sirf known fields save hote hain (client ka bheja extra data nahi).
+      const entry: any = {
+        first_name: strField(body.first_name, 80) || demoName,
+        last_name: strField(body.last_name, 80),
+        name: demoName,
+        email: demoEmail,
+        company: strField(body.company, 200),
+        job_title: strField(body.job_title, 120),
+        phone: strField(body.phone, 40),
+        org_type: strField(body.org_type, 80),
+        country: strField(body.country, 80),
+        message: strField(body.message, 2000),
+        marketing_opt_in: !!body.marketing_opt_in,
+        created_at: Date.now(),
+      };
       // Save first so the inquiry is never lost: signed-in token if present,
       // otherwise anonymous Firestore create (demo_requests rules allow create).
       let saved = false;
@@ -1009,8 +1068,8 @@ User Query: "${body.query}"`;
           headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
           body: JSON.stringify({
             from, to: [to],
-            subject: `New Demo Request: ${body.company || ""}`,
-            text: `Name: ${body.first_name || ""} ${body.last_name || ""}\nEmail: ${body.email || ""}\nCompany: ${body.company || ""}\nJob Title: ${body.job_title || ""}\nPhone: ${body.phone || ""}\nOrganization Type: ${body.org_type || ""}\nCountry: ${body.country || ""}\nMarketing Opt-in: ${body.marketing_opt_in ? "Yes" : "No"}`,
+            subject: `New Demo Request: ${entry.company || ""}`,
+            text: `Name: ${entry.name}\nEmail: ${entry.email}\nCompany: ${entry.company}\nJob Title: ${entry.job_title}\nPhone: ${entry.phone}\nOrganization Type: ${entry.org_type}\nCountry: ${entry.country}\nMessage: ${entry.message}\nMarketing Opt-in: ${entry.marketing_opt_in ? "Yes" : "No"}`,
           }),
         }).catch(() => null);
         emailed = !!r?.ok;
@@ -1034,7 +1093,7 @@ User Query: "${body.query}"`;
         saved,
         emailSent: emailed,
         ...(emailed ? {} : { note: "Email notification not sent: add RESEND_API_KEY in Cloudflare (DEMO_EMAIL_TO defaults to legaladvisoriesofficial@gmail.com) to receive demo requests by email. The inquiry is saved in Firestore demo_requests when saved=true." }),
-      }, received ? 200 : 502);
+      }, received ? 200 : 503);
     }
 
     // ----- chat history save (login ke baad bhi data rahe) -----
@@ -1051,7 +1110,8 @@ User Query: "${body.query}"`;
         try { items = JSON.parse(String(data[field] || "[]")); } catch { items = []; }
         return json({ success: true, items: Array.isArray(items) ? items : [] });
       }
-      let items = Array.isArray(body.items) ? body.items.slice(0, 100) : [];
+      if (!Array.isArray(body.items)) return err("items array chahiye; purani chat history nahi mitayi gayi.", 400);
+      let items = body.items.slice(0, 100);
       let encoded = JSON.stringify(items);
       while (encoded.length > 700_000 && items.length > 1) {
         items = items.slice(0, Math.floor(items.length / 2));
@@ -1061,7 +1121,7 @@ User Query: "${body.query}"`;
         [field]: encoded, chatHistoryUpdatedAt: new Date().toISOString(),
       }).catch(() => false);
       return ok ? json({ success: true, saved: items.length })
-        : err("Chat history save nahi ho payi. Firestore rules check karein.", 502);
+        : err("Chat history save nahi ho payi. Firestore rules check karein.", 503);
     }
 
     // ----- user app-data: deadlines/research/workflows/files/settings account mein save -----
@@ -1075,12 +1135,13 @@ User Query: "${body.query}"`;
         const data = (await fsGet(env, token, `users/${user.uid}`).catch(() => null)) || {};
         return json({ success: true, value: typeof data[field] === "string" ? data[field] : "" });
       }
-      const value = typeof body.value === "string" ? body.value : "";
+      if (typeof body.value !== "string") return err("value string chahiye; purana data nahi mitaya gaya.", 400);
+      const value = body.value;
       if (value.length > 700_000) return err("Data bahut bada hai, account mein save nahi ho paya.", 413);
       const ok = await fsPatch(env, token, `users/${user.uid}`, {
         [field]: value, appDataUpdatedAt: new Date().toISOString(),
       }).catch(() => false);
-      return ok ? json({ success: true }) : err("Save nahi ho paya. Firestore rules check karein.", 502);
+      return ok ? json({ success: true }) : err("Save nahi ho paya. Firestore rules check karein.", 503);
     }
 
     // ----- user profile / plan / dashboard (Firestore REST) -----
@@ -1129,7 +1190,7 @@ User Query: "${body.query}"`;
       }
       if (method === "POST" && !rest) {
         const created = await fsCreate(env, token, `users/${user.uid}/${coll}`, { ...body, created_at: Date.now() });
-        if (!created) return err("Could not save. Check Firestore rules for this collection.", 502);
+        if (!created) return err("Could not save. Check Firestore rules for this collection.", 503);
         return json({ success: true, item: created });
       }
       if (rest && !rest.includes("/")) {
@@ -1139,11 +1200,11 @@ User Query: "${body.query}"`;
         }
         if (method === "PUT" || method === "PATCH") {
           const ok = await fsPatch(env, token, `users/${user.uid}/${coll}/${rest}`, body);
-          return ok ? json({ success: true }) : err("Could not update. Check Firestore rules.", 502);
+          return ok ? json({ success: true }) : err("Could not update. Check Firestore rules.", 503);
         }
         if (method === "DELETE") {
           const ok = await fsDelete(env, token, `users/${user.uid}/${coll}/${rest}`);
-          return ok ? json({ success: true }) : err("Could not delete. Check Firestore rules.", 502);
+          return ok ? json({ success: true }) : err("Could not delete. Check Firestore rules.", 503);
         }
       }
       // cases/:id/documents and cases/:id/chats sub-collections
@@ -1153,7 +1214,7 @@ User Query: "${body.query}"`;
         if (method === "GET") return json({ success: true, items: await fsList(env, token, subPath) });
         if (method === "POST") {
           const created = await fsCreate(env, token, subPath, { ...body, created_at: Date.now() });
-          return created ? json({ success: true, item: created }) : err("Could not save. Check Firestore rules.", 502);
+          return created ? json({ success: true, item: created }) : err("Could not save. Check Firestore rules.", 503);
         }
       }
     }
@@ -1189,13 +1250,16 @@ User Query: "${body.query}"`;
       let saved = false;
       if (user && token) saved = !!(await fsCreate(env, token, "usage_events", entry).catch(() => null));
       if (!saved) saved = !!(await fsCreatePublic(env, "usage_events", entry));
-      return json({ success: saved }, saved ? 200 : 502);
+      return json({ success: saved }, saved ? 200 : 503);
     }
 
     // ----- public site settings (announcement popup / theme / feature toggles) -----
     if (method === "GET" && path === "site-settings") {
       const saved = token ? await fsGet(env, token, "site_settings/config") : await fsGetPublic(env, "site_settings/config");
-      return new Response(JSON.stringify({ success: true, settings: mergeSettings(saved) }), {
+      const publicSettings = mergeSettings(saved);
+      // Admin ki AI hidayat (extraInstruction) public response mein nahi jani chahiye.
+      if (publicSettings.ai) delete publicSettings.ai.extraInstruction;
+      return new Response(JSON.stringify({ success: true, settings: publicSettings }), {
         status: 200,
         headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=60" },
       });
@@ -1279,7 +1343,7 @@ User Query: "${body.query}"`;
         if (!Object.keys(patch).length) return err("Nothing to update", 400);
         const ok = await fsPatch(env, token, `users/${userAction[1]}`, patch);
         if (ok) await auditLog(env, token, user.email, "user.update", `${userAction[1]}: ${Object.keys(patch).join(",")}`);
-        return ok ? json({ success: true }) : err(rulesHint, 502);
+        return ok ? json({ success: true }) : err(rulesHint, 503);
       }
 
       if (method === "GET" && sub === "payments") {
@@ -1325,7 +1389,7 @@ User Query: "${body.query}"`;
           }
           await auditLog(env, token, user.email, "settings.update", Object.keys(incoming).join(","));
         }
-        return ok ? json({ success: true, settings: next }) : err(rulesHint, 502);
+        return ok ? json({ success: true, settings: next }) : err(rulesHint, 503);
       }
 
       if (method === "GET" && sub === "coupons") return json({ success: true, coupons: await fsList(env, token, "coupons") });
@@ -1346,7 +1410,7 @@ User Query: "${body.query}"`;
         // Doc id = code, because the Billing page looks coupons up by code.
         const ok = await fsSet(env, token, `coupons/${code}`, data);
         if (ok) await auditLog(env, token, user.email, "coupon.create", code);
-        return ok ? json({ success: true, coupon: { id: code, ...data } }) : err(rulesHint, 502);
+        return ok ? json({ success: true, coupon: { id: code, ...data } }) : err(rulesHint, 503);
       }
       const couponAction = sub.match(/^coupons\/([^/]+)$/);
       if ((method === "PATCH" || method === "PUT") && couponAction) {
@@ -1366,11 +1430,11 @@ User Query: "${body.query}"`;
         if (body.expiry !== undefined) patch.expiryDate = body.expiry;
         const ok = await fsPatch(env, token, `coupons/${couponAction[1]}`, patch);
         if (ok) await auditLog(env, token, user.email, "coupon.update", couponAction[1]);
-        return ok ? json({ success: true }) : err(rulesHint, 502);
+        return ok ? json({ success: true }) : err(rulesHint, 503);
       }
       if (method === "DELETE" && couponAction) {
         const ok = await fsDelete(env, token, `coupons/${couponAction[1]}`);
-        return ok ? json({ success: true }) : err(rulesHint, 502);
+        return ok ? json({ success: true }) : err(rulesHint, 503);
       }
 
       if (method === "GET" && sub === "offers") return json({ success: true, offers: await fsList(env, token, "offers") });
@@ -1381,7 +1445,7 @@ User Query: "${body.query}"`;
           discountText: body.discountText || "", startsAt: body.startsAt || null, endsAt: body.endsAt || null,
           active: body.active !== false, createdAt: new Date().toISOString(), createdBy: user.email,
         });
-        return created ? json({ success: true, offer: created }) : err(rulesHint, 502);
+        return created ? json({ success: true, offer: created }) : err(rulesHint, 503);
       }
       const offerAction = sub.match(/^offers\/([^/]+)$/);
       if ((method === "PATCH" || method === "PUT") && offerAction) {
@@ -1389,11 +1453,11 @@ User Query: "${body.query}"`;
         for (const k of ["title", "message", "couponCode", "discountText", "startsAt", "endsAt"]) if (body[k] !== undefined) patch[k] = body[k];
         if (body.active !== undefined) patch.active = !!body.active;
         const ok = await fsPatch(env, token, `offers/${offerAction[1]}`, patch);
-        return ok ? json({ success: true }) : err(rulesHint, 502);
+        return ok ? json({ success: true }) : err(rulesHint, 503);
       }
       if (method === "DELETE" && offerAction) {
         const ok = await fsDelete(env, token, `offers/${offerAction[1]}`);
-        return ok ? json({ success: true }) : err(rulesHint, 502);
+        return ok ? json({ success: true }) : err(rulesHint, 503);
       }
 
 
@@ -1432,7 +1496,7 @@ User Query: "${body.query}"`;
           if (!ok) allOk = false;
         }
         if (allOk) await auditLog(env, token, user.email, "plans.update", plans.map((x: any) => x.id).join(","));
-        return allOk ? json({ success: true, plans: await fsList(env, token, "plans") }) : err(rulesHint, 502);
+        return allOk ? json({ success: true, plans: await fsList(env, token, "plans") }) : err(rulesHint, 503);
       }
 
       // ----- analytics -----
@@ -1473,7 +1537,7 @@ User Query: "${body.query}"`;
         if (body.status !== undefined) patch.status = String(body.status);
         const ok = await fsPatch(env, token, `payments/${paymentAction[1]}`, patch);
         if (ok) await auditLog(env, token, user.email, "payment.update", paymentAction[1]);
-        return ok ? json({ success: true }) : err(rulesHint, 502);
+        return ok ? json({ success: true }) : err(rulesHint, 503);
       }
 
       // ----- inquiries / feedback: status + reply note -----
@@ -1486,7 +1550,7 @@ User Query: "${body.query}"`;
         patch.updatedAt = new Date().toISOString(); patch.updatedBy = user.email;
         const ok = await fsPatch(env, token, `${coll}/${inquiryAction[2]}`, patch);
         if (ok) await auditLog(env, token, user.email, `${inquiryAction[1]}.update`, inquiryAction[2]);
-        return ok ? json({ success: true }) : err(rulesHint, 502);
+        return ok ? json({ success: true }) : err(rulesHint, 503);
       }
 
       // ----- notifications to all users + email broadcast -----
@@ -1501,7 +1565,7 @@ User Query: "${body.query}"`;
           active: body.active !== false, createdAt: new Date().toISOString(), createdBy: user.email,
         });
         if (created) await auditLog(env, token, user.email, "notification.create", String(body.title || "").slice(0, 80));
-        return created ? json({ success: true, notification: created }) : err(rulesHint, 502);
+        return created ? json({ success: true, notification: created }) : err(rulesHint, 503);
       }
       const notifAction = sub.match(/^notifications\/([^/]+)$/);
       if ((method === "PATCH" || method === "PUT") && notifAction) {
@@ -1510,11 +1574,11 @@ User Query: "${body.query}"`;
         if (body.title !== undefined) patch.title = String(body.title);
         if (body.message !== undefined) patch.message = String(body.message);
         const ok = await fsPatch(env, token, `notifications/${notifAction[1]}`, patch);
-        return ok ? json({ success: true }) : err(rulesHint, 502);
+        return ok ? json({ success: true }) : err(rulesHint, 503);
       }
       if (method === "DELETE" && notifAction) {
         const ok = await fsDelete(env, token, `notifications/${notifAction[1]}`);
-        return ok ? json({ success: true }) : err(rulesHint, 502);
+        return ok ? json({ success: true }) : err(rulesHint, 503);
       }
       if (method === "POST" && sub === "broadcast") {
         if (!env.RESEND_API_KEY) {
@@ -1531,7 +1595,7 @@ User Query: "${body.query}"`;
           body: JSON.stringify({ from, to: [env.DEMO_EMAIL_TO || "legaladvisoriesofficial@gmail.com"], bcc: emails,
             subject: String(body.subject || "Legal Advisories update"), text: String(body.message || "") }),
         }).catch(() => null);
-        if (!r?.ok) return err("Resend ne mail reject kiya. Domain/key check karo.", 502);
+        if (!r?.ok) return err("Resend ne mail reject kiya. Domain/key check karo.", 503);
         await auditLog(env, token, user.email, "broadcast.email", `${emails.length} users: ${String(body.subject || "").slice(0, 80)}`);
         return json({ success: true, sent: emails.length, note: emails.length >= 100 ? "Pehle 100 users ko bheja gaya (limit)." : undefined });
       }
@@ -1556,6 +1620,7 @@ User Query: "${body.query}"`;
 
     // ----- payments: Razorpay -----
     if (method === "POST" && path === "payment/create-order") {
+      if (!user || !token) return json({ success: false, loginRequired: true, error: "Pehle login karein, phir payment karein." }, 401);
       if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) return notConfigured("Razorpay (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET)");
       const amount = Math.round(Number(body.amount || 0) * (body.amountInPaise ? 1 : 100));
       if (!amount || amount < 100) return err("Invalid amount", 400);
@@ -1565,11 +1630,12 @@ User Query: "${body.query}"`;
         receipt: body.receipt || `la_${Date.now()}`,
         notes: { uid: user?.uid || "guest", plan: body.plan || "" },
       });
-      if (!ok) return err(data?.error?.description || "Razorpay order creation failed", 502);
+      if (!ok) return err(data?.error?.description || "Razorpay order creation failed", 503);
       return json({ success: true, order: data, keyId: env.RAZORPAY_KEY_ID });
     }
 
     if (method === "POST" && path === "subscriptions/create") {
+      if (!user || !token) return json({ success: false, loginRequired: true, error: "Pehle login karein, phir subscription lein." }, 401);
       if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) return notConfigured("Razorpay (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET)");
       if (!body.plan_id) return err("plan_id is required (create the plan in the Razorpay dashboard first)", 400);
       const { ok, data } = await razorpay(env, "subscriptions", {
@@ -1578,15 +1644,17 @@ User Query: "${body.query}"`;
         customer_notify: 1,
         notes: { uid: user?.uid || "guest" },
       });
-      if (!ok) return err(data?.error?.description || "Razorpay subscription creation failed", 502);
+      if (!ok) return err(data?.error?.description || "Razorpay subscription creation failed", 503);
       return json({ success: true, subscription: data, keyId: env.RAZORPAY_KEY_ID });
     }
 
     if (method === "POST" && path === "subscriptions/cancel") {
+      if (!user || !token) return json({ success: false, error: "Unauthorized: sign in first" }, 401);
+      if (!isAdmin) return json({ success: false, error: "Access denied: subscription cancel sirf admin kar sakta hai" }, 403);
       if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) return notConfigured("Razorpay (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET)");
       if (!body.subscription_id) return err("subscription_id is required", 400);
       const { ok, data } = await razorpay(env, `subscriptions/${body.subscription_id}/cancel`, { cancel_at_cycle_end: body.cancel_at_cycle_end ?? 1 });
-      if (!ok) return err(data?.error?.description || "Razorpay cancellation failed", 502);
+      if (!ok) return err(data?.error?.description || "Razorpay cancellation failed", 503);
       return json({ success: true, subscription: data });
     }
 
@@ -1599,23 +1667,27 @@ User Query: "${body.query}"`;
     }
 
     if (method === "POST" && path === "payment/refund") {
+      if (!user || !token) return json({ success: false, error: "Unauthorized: sign in first" }, 401);
+      if (!isAdmin) return json({ success: false, error: "Access denied: refund sirf admin kar sakta hai" }, 403);
       if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) return notConfigured("Razorpay (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET)");
       if (!body.payment_id) return err("payment_id is required", 400);
       const { ok, data } = await razorpay(env, `payments/${body.payment_id}/refund`, body.amount ? { amount: Math.round(Number(body.amount) * 100) } : {});
-      if (!ok) return err(data?.error?.description || "Refund failed", 502);
+      if (!ok) return err(data?.error?.description || "Refund failed", 503);
       return json({ success: true, refund: data });
     }
 
     if (method === "GET" && path.startsWith("payment/status/")) {
+      if (!user || !token) return json({ success: false, loginRequired: true, error: "Pehle login karein." }, 401);
       if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) return notConfigured("Razorpay (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET)");
       const id = path.slice("payment/status/".length);
       const { ok, data } = await razorpay(env, `payments/${id}`, undefined, "GET");
-      if (!ok) return err(data?.error?.description || "Payment lookup failed", 502);
+      if (!ok) return err(data?.error?.description || "Payment lookup failed", 503);
       return json({ success: true, payment: data });
     }
 
     // ----- payments: PayU (hash generation + response verification) -----
     if (method === "POST" && path === "payu/create-order") {
+      if (!user || !token) return json({ success: false, loginRequired: true, error: "Pehle login karein, phir payment karein." }, 401);
       if (!env.PAYU_MERCHANT_KEY || !env.PAYU_MERCHANT_SALT) return notConfigured("PayU (PAYU_MERCHANT_KEY / PAYU_MERCHANT_SALT)");
       const txnid = body.txnid || `LA${Date.now()}`;
       const amount = Number(body.amount || 0).toFixed(2);
