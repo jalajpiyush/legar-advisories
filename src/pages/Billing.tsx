@@ -89,16 +89,10 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
         urlParams.forEach((v, k) => { proof[k] = v; });
         try { sessionStorage.setItem('payuProof', JSON.stringify(proof)); } catch {}
       }
-      setPaymentNotice({
-        type: 'success',
-        message: 'Payment gateway se wapas aa gaye. Plan confirm hote hi yahan update dikhega.'
-      });
+      // Success popup PlanPopups dikhata hai (activate hote hi).
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (status === 'failed' || status === 'error') {
-      setPaymentNotice({
-        type: 'failed',
-        message: 'Payment was not completed. Please try again or choose a different payment method.'
-      });
+      // Fail popup PlanPopups dikhata hai.
       window.history.replaceState({}, document.title, window.location.pathname);
     }
 
@@ -113,8 +107,8 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
           if (raw) {
             sessionStorage.removeItem('payuProof');
             activatePayUPlan(JSON.parse(raw))
-              .then(() => setPaymentNotice({ type: 'success', message: 'Payment confirm ho gaya, aapka plan activate ho gaya hai.' }))
-              .catch((e: any) => setPaymentNotice({ type: 'failed', message: e?.message || 'Plan activate nahi ho paya. Support se sampark karein.' }));
+              .then(() => window.dispatchEvent(new CustomEvent('plan-changed')))
+              .catch(() => {});
           }
         } catch {}
       }

@@ -35,6 +35,7 @@ import { ContactSales } from './pages/ContactSales';
 import { Terms, Privacy, Disclaimer } from './pages/LegalPages';
 import { CookieBanner } from './components/Footer';
 import { AnnouncementPopup } from './components/AnnouncementPopup';
+import { PlanPopups } from './components/PlanPopups';
 
 import { updatePageSEO } from './lib/seo';
 import { startAnalytics, auth, logout, onAuthStateChanged, User } from './lib/auth';
@@ -468,6 +469,7 @@ export default function App() {
         </div>
         <CookieBanner onAccept={startAnalytics} />
         <AnnouncementPopup />
+        <PlanPopups />
 
         <AnimatePresence>
           {swipeIndicator && (
