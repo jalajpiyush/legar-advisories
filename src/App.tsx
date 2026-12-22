@@ -1,38 +1,42 @@
 import {setHistoryScope} from "./lib/history";
 import {getActiveWorkspace} from "./lib/workspaces";
 import {pullSettingsFromCloud,pullWorkspacesFromCloud} from "./lib/cloudStore";
-import {WorkspaceFiles} from "./pages/WorkspaceFiles";
-import {DeadlineDesk} from "./pages/DeadlineDesk";
 import "./pages/desk.css";
 import {Blocks as BlocksIcon} from "lucide-react";
-import {History as ChatClock} from "lucide-react";
-import React, { useState } from 'react';
-import { Sidebar, PageId } from './components/Sidebar';
-import { Cases } from './pages/Cases';
-import { LegalResearch } from './pages/LegalResearch';
-import { Generator } from './pages/Generator';
+import React, { useState, Suspense } from 'react';
+import type { PageId } from './components/Sidebar';
+// Speed: workspace/public pages load on demand; landing stays instant.
+const WorkspaceFiles = React.lazy(() => import('./pages/WorkspaceFiles').then(m => ({ default: m.WorkspaceFiles })));
+const DeadlineDesk = React.lazy(() => import('./pages/DeadlineDesk').then(m => ({ default: m.DeadlineDesk })));
+const Sidebar = React.lazy(() => import('./components/Sidebar').then(m => ({ default: m.Sidebar })));
+const Cases = React.lazy(() => import('./pages/Cases').then(m => ({ default: m.Cases })));
+const LegalResearch = React.lazy(() => import('./pages/LegalResearch').then(m => ({ default: m.LegalResearch })));
+const Generator = React.lazy(() => import('./pages/Generator').then(m => ({ default: m.Generator })));
+const Dashboard = React.lazy(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
+const Billing = React.lazy(() => import('./pages/Billing').then(m => ({ default: m.Billing })));
+const PublicFrame = React.lazy(() => import('./pages/SiteMenu').then(m => ({ default: m.PublicFrame })));
+const DocumentAnalysis = React.lazy(() => import('./pages/DocumentAnalysis').then(m => ({ default: m.DocumentAnalysis })));
+const History = React.lazy(() => import('./pages/History').then(m => ({ default: m.History })));
+const Workflows = React.lazy(() => import('./pages/Workflows').then(m => ({ default: m.Workflows })));
+const Guidance = React.lazy(() => import('./pages/Guidance').then(m => ({ default: m.Guidance })));
+const Help = React.lazy(() => import('./pages/Help').then(m => ({ default: m.Help })));
+const Create = React.lazy(() => import('./pages/Create').then(m => ({ default: m.Create })));
+const SharedThreads = React.lazy(() => import('./pages/SharedThreads').then(m => ({ default: m.SharedThreads })));
+const Tips = React.lazy(() => import('./pages/Tips').then(m => ({ default: m.Tips })));
+const Options = React.lazy(() => import('./pages/Options').then(m => ({ default: m.Options })));
+const ContactSales = React.lazy(() => import('./pages/ContactSales').then(m => ({ default: m.ContactSales })));
+const Terms = React.lazy(() => import('./pages/LegalPages').then(m => ({ default: m.Terms })));
+const Privacy = React.lazy(() => import('./pages/LegalPages').then(m => ({ default: m.Privacy })));
+const Disclaimer = React.lazy(() => import('./pages/LegalPages').then(m => ({ default: m.Disclaimer })));
+const CommandPalette = React.lazy(() => import('./components/CommandPalette').then(m => ({ default: m.CommandPalette })));
+const Integrations = React.lazy(() => import('./pages/Integrations').then(m => ({ default: m.Integrations })));
+const IntegrationDialog = React.lazy(() => import('./pages/Integrations').then(m => ({ default: m.IntegrationDialog })));
 
-import { Dashboard } from './pages/Dashboard';
-import { LegalChat } from './pages/LegalChat';
-import { ContractReview } from './pages/ContractReview';
-import { Settings } from './pages/Settings';
-import { Billing } from './pages/Billing';
-import {PublicFrame} from "./pages/SiteMenu";
+
 import {resource} from "./pages/Resources";
 import { Landing } from './pages/Landing';
 
-import { DocumentAnalysis } from './pages/DocumentAnalysis';
-import { History } from './pages/History';
-import { Workflows } from './pages/Workflows';
-import { Guidance } from './pages/Guidance';
-import { Help } from './pages/Help';
 
-import { Create } from './pages/Create';
-import { SharedThreads } from './pages/SharedThreads';
-import { Tips } from './pages/Tips';
-import { Options } from './pages/Options';
-import { ContactSales } from './pages/ContactSales';
-import { Terms, Privacy, Disclaimer } from './pages/LegalPages';
 import { CookieBanner } from './components/Footer';
 import { AnnouncementPopup } from './components/AnnouncementPopup';
 
@@ -41,9 +45,7 @@ import { startAnalytics, auth, logout, onAuthStateChanged, User } from './lib/au
 import { Menu, ChevronLeft, ChevronRight } from 'lucide-react';
 import { motion, AnimatePresence } from "motion/react";
 import Hammer from 'hammerjs';
-import { CommandPalette } from './components/CommandPalette';
 
-import {Integrations,IntegrationDialog} from './pages/Integrations'
 const workspaceRoutes = new Set(["vault","vault-statements","vault-delta","vault-supply","library","history","shared-threads","workflows","guidance","knowledge","help","compliance","cases","create","generator","tips","options"]);
 export default function App() {
  const [draft,setDraft]=useState<{title:string,content:string,tool?:number;when?:string}|undefined>(undefined)
@@ -336,11 +338,11 @@ export default function App() {
 
   if(currentPage==="landing")return <><Landing onEnter={()=>setCurrentPage("dashboard")}/><AnnouncementPopup/></>
   const home=()=>location.assign("/")
-  if(currentPage==="integrations")return <PublicFrame><Integrations back={home}/></PublicFrame>
-  if(currentPage==="contact-sales")return <PublicFrame><ContactSales onBack={home}/></PublicFrame>
-  if(currentPage==="terms")return <PublicFrame><Terms onBack={home}/></PublicFrame>
-  if(currentPage==="privacy")return <PublicFrame><Privacy onBack={home}/></PublicFrame>
-  if(currentPage==="disclaimer")return <PublicFrame><Disclaimer onBack={home}/></PublicFrame>
+  if(currentPage==="integrations")return <Suspense fallback={null}><PublicFrame><Integrations back={home}/></PublicFrame></Suspense>
+  if(currentPage==="contact-sales")return <Suspense fallback={null}><PublicFrame><ContactSales onBack={home}/></PublicFrame></Suspense>
+  if(currentPage==="terms")return <Suspense fallback={null}><PublicFrame><Terms onBack={home}/></PublicFrame></Suspense>
+  if(currentPage==="privacy")return <Suspense fallback={null}><PublicFrame><Privacy onBack={home}/></PublicFrame></Suspense>
+  if(currentPage==="disclaimer")return <Suspense fallback={null}><PublicFrame><Disclaimer onBack={home}/></PublicFrame></Suspense>
 
   if(!currentUser)return <div role="status" className="grid h-dvh place-items-center">Opening workspace…</div>;
   const scope=JSON.stringify([currentUser.uid,workspace,currentPage.split("-")[0]]);
@@ -428,6 +430,7 @@ export default function App() {
   };
 
   return (
+    <Suspense fallback={<div role="status" className="grid h-dvh place-items-center">Opening workspace…</div>}>
     <div data-chat={currentPage==="dashboard"} className="flex h-[100dvh] bg-[#F9F9FA] dark:bg-neutral-950 text-gray-900 dark:text-neutral-100 overflow-hidden font-sans selection:bg-blue-100 selection:text-blue-900" style={{ perspective: '1200px' }}>
       <Sidebar 
         currentPage={currentPage} 
@@ -492,6 +495,6 @@ export default function App() {
         <IntegrationDialog draft={draft} close={()=>setDraft(undefined)}/>
       </main>
     </div>
+    </Suspense>
   );
 }
-
