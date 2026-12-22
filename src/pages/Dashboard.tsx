@@ -4,7 +4,7 @@ import {
   Folder, Briefcase, Plus, Search, ChevronDown, AlertTriangle,
   Settings2, Wand2, Globe, Building2, 
   ChevronRight, FileText, Activity, Users, Bot, User, Check, Mic, AudioLines, VenetianMask, X, Scale,
-  ArrowUpRight, BookOpen, ShieldCheck, Sparkles, Copy, Volume2, VolumeX
+  ArrowUpRight, BookOpen, ShieldCheck, Sparkles, Copy, Volume2, VolumeX, Square, RotateCcw, Pencil, Share2, Download
 } from "lucide-react";
 import { ExportMenu } from '../components/ExportMenu';
 import { DynamicForm } from '../components/DynamicForm';
@@ -18,6 +18,8 @@ import { addHistoryItem, updateHistoryItemMessages, getHistoryItem, ChatMessage 
 import { sendEmailVerification, auth } from '../lib/auth';
 import { useLiveVoice } from '../hooks/useLiveVoice';
 import { chatSeed } from '../lib/chatSeed';
+import { extractFileText } from '../lib/fileText';
+import { exportToPDF, exportToWord } from '../lib/exportUtils';
 import { AppPicker, reviewDraft } from '../components/ChatApps';
 
 import Hammer from 'hammerjs';
@@ -405,6 +407,7 @@ export function Dashboard({
     }
   }, [prompt]);
   const [isLoading, setIsLoading] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
   useEffect(() => { isLoadingRef.current = isLoading; }, [isLoading]);
   const [chatHistory, setChatHistory] = useState<{role: 'user' | 'model', content: string, citations?: CitationData[] | any[], model?: string, roleName?: string}[]>([]);
 
@@ -601,25 +604,15 @@ export function Dashboard({
     setIsLoading(true);
 
     try {
-      const fileDataPromises = currentFiles.map(file => {
-        return new Promise<{mimeType: string, data: string, name: string}>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = (e) => {
-            const result = e.target?.result as string;
-            const base64Data = result.split(',')[1];
-            resolve({
-              mimeType: file.type || 'application/octet-stream',
-              data: base64Data,
-              name: file.name
-            });
-          };
-          reader.onerror = reject;
-          reader.readAsDataURL(file);
-        });
-      });
+      const fileParts = await Promise.all(currentFiles.map(async (file) => {
+        try {
+          const ex = await extractFileText(file);
+          return { name: file.name, mimeType: file.type, text: ex.text, images: ex.images };
+        } catch (e:any) {
+          return { name: file.name, mimeType: file.type, text: `[This file could not be read: ${e?.message || 'unsupported format'}]`, images: [] as string[] };
+        }
+      }));
 
-      const fileParts = await Promise.all(fileDataPromises);
-      
       let finalContent = currentPrompt;
       if (currentFiles.length > 0) {
         finalContent += "\n\n" + currentFiles.map(f => `[Attached File: ${f.name}]`).join("\n");
@@ -646,8 +639,8 @@ export function Dashboard({
         // Continue even if token retrieval fails
       }
 
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 90000);
+      const controller = new AbortController(); abortRef.current = controller;
+      const timeoutId = setTimeout(() => controller.abort(), 120000);
 
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -736,6 +729,10 @@ export function Dashboard({
         return newHistory;
       });
     } catch (error: any) {
+      if (error?.name === 'AbortError') {
+        setChatHistory(prev => [...prev, { role: 'model' as const, content: '_Stopped. You can edit your question or ask again._' }]);
+        return;
+      }
       console.error(error);
       const isNetworkError = error.message.includes("Load failed") || error.message.includes("Failed to fetch");
       const errorMsg = { 
@@ -752,6 +749,7 @@ export function Dashboard({
         return newHistory;
       });
     } finally {
+      abortRef.current = null;
       setIsLoading(false);
     }
   };
@@ -1094,6 +1092,13 @@ ${msg.content}`).join('\n\n---\n\n')}
 
                     {/* Thumbs up / down feedback */}
                     <FeedbackButtons message={msg.content} />
+                    <button onClick={async()=>{ const data={title:'Legal Advisories',text:msg.content}; if((navigator as any).share){ try{ await (navigator as any).share(data);}catch{} } else { await navigator.clipboard?.writeText(msg.content); } }} className="p-1.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors" title="Share answer"><Share2 className="w-4 h-4" /></button>
+                    <button onClick={()=>exportToPDF('Legal Advisories Answer', msg.content, {signature:false})} className="p-1.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors" title="Download PDF"><Download className="w-4 h-4" /></button>
+                    <button onClick={()=>exportToWord('Legal Advisories Answer', msg.content)} className="px-2 py-1 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 text-xs font-medium transition-colors" title="Download Word">Word</button>
+                    {idx === chatHistory.length - 1 && !isLoading && (<>
+                      <button onClick={()=>{ const lastUser=[...chatHistory].reverse().find(m=>m.role==='user'); if(lastUser) handleAskLegalAdvisories(lastUser.content.replace(/\[Attached File:[^\]]+\]/g,'').trim()); }} className="flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 text-xs font-medium transition-colors" title="Regenerate answer"><RotateCcw className="w-3.5 h-3.5" /> Regenerate</button>
+                      <button onClick={()=>{ const lastUser=[...chatHistory].reverse().find(m=>m.role==='user'); if(lastUser) setPrompt(lastUser.content.replace(/\[Attached File:[^\]]+\]/g,'').trim()); }} className="flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 text-xs font-medium transition-colors" title="Edit your question"><Pencil className="w-3.5 h-3.5" /> Edit question</button>
+                    </>)}
 
                     {/* Studio View button */}
                     {docInfo.isLegalDoc && (
@@ -1149,7 +1154,7 @@ ${msg.content}`).join('\n\n---\n\n')}
                 </div>
                 <span className="font-semibold text-neutral-800 dark:text-neutral-200">Legal Advisories</span>
                 <span className="text-neutral-300 dark:text-neutral-600">·</span>
-                <span className="text-neutral-500 dark:text-neutral-400">Thinking...</span>
+                <span className="text-neutral-500 dark:text-neutral-400">Thinking...</span><button onClick={()=>abortRef.current?.abort()} className="ml-2 flex items-center gap-1 px-2.5 py-1 rounded-full bg-black text-white text-xs font-medium"><Square className="w-3 h-3" /> Stop</button>
               </div>
               <div className="flex items-center gap-1.5 py-1">
                 <div className="w-2.5 h-2.5 bg-neutral-400 dark:bg-neutral-500 rounded-full animate-bounce"></div>

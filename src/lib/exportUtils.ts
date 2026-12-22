@@ -137,6 +137,8 @@ export interface LegalPdfOptions {
   bciEnrollment?: string;
   jurisdiction?: string;
   watermark?: string;
+  signature?: boolean;
+  returnBytes?: boolean;
 }
 
 export const exportToPDF = async (fallbackTitle: string, contentOrHtml: string, options?: LegalPdfOptions) => {
@@ -150,10 +152,13 @@ export const exportToPDF = async (fallbackTitle: string, contentOrHtml: string, 
     let y = margin + 12;
 
     // Retrieve settings or use defaults
-    const chamberName = options?.chamberName || localStorage.getItem('legal_advisories_chamber_name') || 'LEGAL ADVISORIES DRAFTING CHAMBER';
-    const bciEnrollment = options?.bciEnrollment || localStorage.getItem('legal_advisories_bci_enrollment') || 'D/4821/2018';
-    const jurisdiction = options?.jurisdiction || localStorage.getItem('legal_advisories_jurisdiction') || 'Supreme Court of India / High Court of Delhi';
-    const advocateTitle = options?.advocateTitle || localStorage.getItem('legal_advisories_advocate_title') || 'Advocate & Legal Consultant';
+    const chamberName = options?.chamberName || localStorage.getItem('legal_advisories_chamber_name') || '';
+    const bciEnrollment = options?.bciEnrollment || localStorage.getItem('legal_advisories_bci_enrollment') || '';
+    const jurisdiction = options?.jurisdiction || localStorage.getItem('legal_advisories_jurisdiction') || '';
+    const advocateTitle = options?.advocateTitle || localStorage.getItem('legal_advisories_advocate_title') || '';
+    const advocateName = localStorage.getItem('legal_advisories_advocate_name') || '';
+    const chamberAddress = localStorage.getItem('legal_advisories_chamber_address') || '';
+    const chamberContact = localStorage.getItem('legal_advisories_chamber_contact') || '';
 
     // Normalize input: strip HTML tags if HTML is provided, or convert to plain markdown lines
     let textContent = contentOrHtml;
@@ -183,6 +188,16 @@ export const exportToPDF = async (fallbackTitle: string, contentOrHtml: string, 
 
     const safeFilename = (docTitle || 'Legal_Document').replace(/[^a-zA-Z0-9_-]/g, '_');
 
+    // Letterhead — only what the user actually saved in Settings, nothing invented.
+    if (chamberName || advocateName) {
+      doc.setFont('times', 'bold'); doc.setFontSize(13); doc.setTextColor(20,20,20);
+      doc.text((chamberName || advocateName).toUpperCase(), pageWidth/2, y, {align:'center'}); y += 5;
+      const sub = [advocateName && chamberName ? advocateName : '', advocateTitle, bciEnrollment ? `Enrolment No. ${bciEnrollment}` : ''].filter(Boolean).join('  |  ');
+      if (sub) { doc.setFont('times','normal'); doc.setFontSize(8.5); doc.setTextColor(90,90,90); doc.text(sub, pageWidth/2, y, {align:'center'}); y += 4.5; }
+      const addr = [chamberAddress, chamberContact].filter(Boolean).join('  |  ');
+      if (addr) { doc.setFontSize(8.5); doc.text(addr, pageWidth/2, y, {align:'center'}); y += 4.5; }
+      doc.setDrawColor(160,130,70); doc.setLineWidth(0.5); doc.line(margin, y, pageWidth-margin, y); y += 7;
+    }
     // Document Title Header
     doc.setFont('times', 'bold');
     doc.setFontSize(14);
@@ -202,7 +217,7 @@ export const exportToPDF = async (fallbackTitle: string, contentOrHtml: string, 
     doc.setFontSize(8.5);
     doc.setTextColor(100, 100, 100);
     doc.text(`Date of Issue: ${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`, margin, y);
-    doc.text(`Forum: ${jurisdiction}`, pageWidth - margin, y, { align: 'right' });
+    if (jurisdiction) doc.text(`Forum: ${jurisdiction}`, pageWidth - margin, y, { align: 'right' });
     y += 8;
     doc.setTextColor(25, 25, 25);
 
@@ -264,6 +279,18 @@ export const exportToPDF = async (fallbackTitle: string, contentOrHtml: string, 
           y += 5;
         }
         y += 2;
+      } else if (/^\|.*\|$/.test(line)) {
+        if (/^[|:\-\s]+$/.test(line)) continue;
+        const cells = line.split('|').map(c=>c.trim().replace(/\*\*/g,'')).filter((c,i,a)=>!(i===0&&!c)&&!(i===a.length-1&&!c));
+        const colW = contentWidth / Math.max(1, cells.length);
+        doc.setFont('times','normal'); doc.setFontSize(9.5);
+        const wrapped = cells.map(c=>doc.splitTextToSize(c, colW-3));
+        const rows = Math.max(...wrapped.map(w=>w.length),1);
+        checkAndAddPage(rows*4.6+2);
+        doc.setDrawColor(200,200,200); doc.setLineWidth(0.2);
+        doc.rect(margin, y-4, contentWidth, rows*4.6+2);
+        cells.forEach((c,ci)=>{ wrapped[ci].forEach((wl:string,ri:number)=>doc.text(wl, margin+ci*colW+1.5, y+ri*4.6)); if(ci>0) doc.line(margin+ci*colW, y-4, margin+ci*colW, y-4+rows*4.6+2); });
+        y += rows*4.6 + 3;
       } else if (/^[-*•]\s+/.test(line)) {
         doc.setFont('times', 'normal');
         doc.setFontSize(10.5);
@@ -314,7 +341,8 @@ export const exportToPDF = async (fallbackTitle: string, contentOrHtml: string, 
       y += 8;
     }
 
-    // Advocate Chamber Seal Stamp Box
+    if (options?.signature !== false) {
+    // Advocate Chamber Seal Stamp Box — only with real chamber details
     doc.setDrawColor(180, 50, 50);
     doc.setLineWidth(0.4);
     doc.rect(margin, y, 75, 26);
@@ -325,7 +353,7 @@ export const exportToPDF = async (fallbackTitle: string, contentOrHtml: string, 
     doc.setFont('times', 'normal');
     doc.setFontSize(7.5);
     doc.text('VERIFIED & CERTIFIED DRAFT', margin + 37.5, y + 11, { align: 'center' });
-    doc.text(`BCI Reg: ${bciEnrollment}`, margin + 37.5, y + 16, { align: 'center' });
+    if (bciEnrollment) doc.text(`BCI Reg: ${bciEnrollment}`, margin + 37.5, y + 16, { align: 'center' });
     doc.text(`Issued: ${new Date().toLocaleDateString('en-IN')}`, margin + 37.5, y + 21, { align: 'center' });
 
     // Advocate Signature Block (Right)
@@ -338,7 +366,8 @@ export const exportToPDF = async (fallbackTitle: string, contentOrHtml: string, 
     doc.text('Advocate for the Client', pageWidth - margin - 32.5, y + 19, { align: 'center' });
     doc.setFont('times', 'normal');
     doc.setFontSize(7.5);
-    doc.text(chamberName, pageWidth - margin - 32.5, y + 23, { align: 'center' });
+    doc.text(advocateName || chamberName || '', pageWidth - margin - 32.5, y + 23, { align: 'center' });
+    }
 
     // Multi-page Running Headers and Footers
     const totalPages = doc.getNumberOfPages();
@@ -356,11 +385,12 @@ export const exportToPDF = async (fallbackTitle: string, contentOrHtml: string, 
 
       // Running Footer
       doc.line(margin, pageHeight - 12, pageWidth - margin, pageHeight - 12);
-      doc.text(chamberName, margin, pageHeight - 8);
+      doc.text(chamberName || 'Legal Advisories', margin, pageHeight - 8);
       doc.text(`Page ${p} of ${totalPages}`, pageWidth / 2, pageHeight - 8, { align: 'center' });
-      doc.text(bciEnrollment, pageWidth - margin, pageHeight - 8, { align: 'right' });
+      if (bciEnrollment) doc.text(bciEnrollment, pageWidth - margin, pageHeight - 8, { align: 'right' });
     }
 
+    if (options?.returnBytes) return new Uint8Array(doc.output('arraybuffer'));
     doc.save(`${safeFilename}.pdf`);
   } catch (err) {
     console.error("PDF generation error, fallback to text:", err);

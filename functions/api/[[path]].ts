@@ -577,6 +577,37 @@ async function callAI(env: Env, messages: Msg[], system = LEGAL_SYSTEM, jsonMode
     : system;
   return (await callOpenAI(env, messages, fullSystem, jsonMode, opts)) || (await callGemini(env, messages, fullSystem, jsonMode, opts));
 }
+
+// Vision: photo / scanned pages padhne ke liye (OpenAI image input).
+async function callOpenAIVision(env: Env, prompt: string, images: string[], system: string, jsonMode = false): Promise<{ text: string; model: string } | null> {
+  if (!env.OPENAI_API_KEY || !images.length) return null;
+  for (const model of openAIModelChain(env)) {
+    try {
+      const r = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${env.OPENAI_API_KEY}` },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: [
+              { type: "text", text: prompt },
+              ...images.slice(0, 4).map((url) => ({ type: "image_url", image_url: { url } })),
+            ] },
+          ],
+          ...(model.startsWith("gpt-6") ? { reasoning_effort: "low" } : {}),
+          ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+        }),
+      });
+      if (!r.ok) { const t = await r.text().catch(() => ""); if (r.status === 404 || r.status === 400 || /model/i.test(t)) continue; return null; }
+      const d: any = await r.json();
+      const text = d?.choices?.[0]?.message?.content || "";
+      if (text) return { text, model };
+    } catch { /* next model */ }
+  }
+  return null;
+}
+
 async function aiOptsFromSettings(env: Env, token?: string | null): Promise<AiOpts> {
   const st = await getSiteSettings(env, token);
   const ai = st.ai || {};
@@ -811,7 +842,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
   const featureForPath: Record<string, string> = {
     "chat": "chat", "research": "research", "draft-document": "drafting",
     "extract-fields": "drafting", "legal-docs/upload": "documentAnalysis",
-    "legal-docs/ask": "documentAnalysis", "contracts/generate": "contractReview",
+    "legal-docs/ask": "documentAnalysis", "legal-docs/draft": "documentAnalysis", "contracts/generate": "contractReview",
     "contracts/smart-feature": "contractReview", "compliances/ai": "compliance",
     "cases": "cases", "compliances": "compliance", "contact/demo": "contactSales",
     "transcribe": "voice", "tts": "voice",
@@ -829,8 +860,8 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
   // Usage is reserved BEFORE the AI call (awaited) so parallel requests
   // cannot slip past, and rolled back if the AI call then fails.
   const CHAT_AI_PATHS = new Set(["chat", "research", "draft-document", "extract-fields",
-    "legal-docs/ask", "compliances/ai", "contracts/generate", "contracts/smart-feature"]);
-  const isAiUse = method === "POST" && (CHAT_AI_PATHS.has(path) || path === "legal-docs/upload");
+    "legal-docs/ask", "legal-docs/draft", "compliances/ai", "contracts/generate", "contracts/smart-feature"]);
+  const isAiUse = method === "POST" && (CHAT_AI_PATHS.has(path) || (path === "legal-docs/upload" || path === "legal-docs/draft"));
   let userDoc: any = null;
   let usageReservation: { patch: any; rollback: any } | null = null;
   const rollbackUsage = async () => {
@@ -861,6 +892,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       : path === "draft-document" ? !hasContent(body.schema) && !hasContent(body.formData)
       : path === "extract-fields" ? !String(body.prompt || "").trim()
       : path === "legal-docs/ask" ? !String(body.question || "").trim()
+      : path === "legal-docs/draft" ? !String(body.documentText || body.excerpt || "").trim() && !(Array.isArray(body.images) && body.images.length)
       : (path === "compliances/ai" || path === "contracts/generate" || path === "contracts/smart-feature")
         ? !hasContent(body)
       : false;
@@ -872,7 +904,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       if (userDoc.blocked) return json({ success: false, error: "Aapka account band kar diya gaya hai. Support se sampark karein." }, 403);
       const plan = await resolvePlan(env, token, userDoc, settings);
       const usage = usageOf(userDoc);
-      const isDoc = path === "legal-docs/upload";
+      const isDoc = (path === "legal-docs/upload" || path === "legal-docs/draft");
       const daily = plan.key === "free";
       const limit = isDoc ? plan.docLimit : plan.chatLimit;
       const used = isDoc
@@ -938,15 +970,23 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       if (!messages.length && (body.prompt || body.message)) {
         messages = [{ role: "user", content: String(body.prompt || body.message) }];
       }
+      const chatImages: string[] = [];
       if (Array.isArray(body.files)) {
         let filesText = "";
         for (const f of body.files) {
           try {
-            const bytes = Uint8Array.from(atob(f.data || ""), (c) => c.charCodeAt(0));
-            const text = extractText(f.name || "", f.mimeType || "", bytes.buffer);
-            filesText += text
-              ? `\n\n--- Document: ${f.name} ---\n${text.slice(0, 40000)}\n--- End of Document ---`
-              : `\n\n[Attached file ${f.name}: text extraction for this format is not available on the Cloudflare backend yet. Please paste the text or upload a .txt file.]`;
+            if (typeof f.text === "string" && f.text.trim()) {
+              filesText += `\n\n--- Document: ${f.name} ---\n${f.text.slice(0, 40000)}\n--- End of Document ---`;
+            } else if (Array.isArray(f.images) && f.images.length) {
+              chatImages.push(...f.images.slice(0, 4));
+              filesText += `\n\n[Attached photo/scan: ${f.name} — image saath bheji gayi hai, use padh kar jawab dein.]`;
+            } else if (f.data) {
+              const bytes = Uint8Array.from(atob(f.data || ""), (c) => c.charCodeAt(0));
+              const text = extractText(f.name || "", f.mimeType || "", bytes.buffer);
+              filesText += text
+                ? `\n\n--- Document: ${f.name} ---\n${text.slice(0, 40000)}\n--- End of Document ---`
+                : `\n\n[Attached file ${f.name}: is format ka text nahi nikla. User se PDF/Word/photo dobara bhejne ko kahein.]`;
+            }
           } catch { /* skip bad file */ }
         }
         if (filesText) {
@@ -973,6 +1013,11 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       // isliye proven default model hi rakha).
       const isVoice = body.voice === true;
       const voiceSystem = "Aap Legal Advisories ke senior vakil hain. Client se phone par baat kar rahe hain. Jawab sirf 3-5 chhoti lines mein aasan Hinglish/Hindi mein dein, jaise vakil client se bolta hai. Markdown, bullet, heading bilkul nahi. Zaroori dhara/section, samay-seema aur agla kadam zaroor batayein. Kabhi AI/GPT/model ka zikr na karein. Galat kaam (saboot mitana, gawah ko dhamkana, farar hona) ki salah kabhi na dein; kanooni raasta batayein.";
+      if (chatImages.length) {
+        const vout = await callOpenAIVision(env, messages.map((m) => `${m.role}: ${m.content}`).join("\n\n").slice(-20000), chatImages, system);
+        if (!vout) { await rollbackUsage(); return err("Photo/scan padhne mein dikkat aa gayi. Saaf photo bhejein ya PDF ka text wala version upload karein.", 503); }
+        return json({ message: { content: vout.text, model: vout.model, role, roleName: rolePrompts[role].name } });
+      }
       if (!isVoice && body.stream === true) {
         const streamed = await callOpenAIStream(env, messages.slice(-12), system, { ...(await aiOptsFromSettings(env, token)), reasoningEffort: "low" });
         if (streamed) return streamed;
@@ -1060,48 +1105,83 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
     }
 
     // ----- document analysis (upload) -----
+    // Browser PDF/DOCX/photo padh kar text/images bhejta hai (pdf.js/mammoth
+    // frontend par), isliye Workers par bhaari library nahi chahiye.
+    // Purana FormData raasta bhi rakha hai (txt/md ke liye).
     if (method === "POST" && path === "legal-docs/upload") {
-      const form = await req.formData().catch(() => null);
-      const file = form?.get("file") as File | null;
-      if (!file) { await rollbackUsage(); return err("No file uploaded", 400); }
-      const maxMB = Number(settings.site?.maxUploadMB ?? 10);
-      if (maxMB > 0 && file.size > maxMB * 1024 * 1024)
-        { await rollbackUsage(); return err(`File bahut badi hai. Zyada se zyada ${maxMB} MB ki file upload karein.`, 413); }
-      const allowed = String(settings.site?.allowedFileTypes || "").split(",").map((x: string) => x.trim().toLowerCase()).filter(Boolean);
-      const ext = (file.name.split(".").pop() || "").toLowerCase();
-      if (allowed.length && ext && !allowed.includes(ext))
-        { await rollbackUsage(); return err(`Is type ki file allowed nahi hai (${ext}). Allowed: ${allowed.join(", ")}`, 415); }
-      const text = extractText(file.name, file.type, await file.arrayBuffer());
-      if (text === null) {
-        await rollbackUsage();
-        return err(
-          "This file format (PDF/DOCX/image) cannot be text-extracted on the Cloudflare backend yet. Please upload a .txt/.md file or paste the document text in chat.",
-          415,
-        );
+      let name = String(body.name || "document");
+      let text = typeof body.text === "string" ? body.text : "";
+      let images: string[] = Array.isArray(body.images)
+        ? body.images.filter((x: any) => typeof x === "string" && x.startsWith("data:image/")).slice(0, 4)
+        : [];
+      if (!text && !images.length) {
+        const form = await req.clone().formData().catch(() => null);
+        const file = form?.get("file") as File | null;
+        if (!file) { await rollbackUsage(); return err("No file uploaded", 400); }
+        name = file.name;
+        const maxMB = Number(settings.site?.maxUploadMB ?? 10);
+        if (maxMB > 0 && file.size > maxMB * 1024 * 1024)
+          { await rollbackUsage(); return err(`File bahut badi hai. Zyada se zyada ${maxMB} MB ki file upload karein.`, 413); }
+        const t = extractText(file.name, file.type, await file.arrayBuffer());
+        if (t === null) {
+          await rollbackUsage();
+          return err("Is file ka text browser mein nahi nikla. Page refresh karke PDF, Word (.docx) ya photo dobara upload karein.", 415);
+        }
+        text = t;
       }
-      if (!text.trim()) { await rollbackUsage(); return err("Could not extract text from the document", 400); }
+      if (!text.trim() && !images.length) { await rollbackUsage(); return err("Document mein padhne layak text nahi mila. Saaf scan/photo ya text wali PDF bhejein.", 400); }
       if (aiMissing(env)) { await rollbackUsage(); return err(AI_MISSING_MSG, 500); }
       const system =
-        JSON_SYSTEM + " Analyse this legal document like a senior advocate reading a client's papers. Output strictly JSON with keys: 'summary' (string: kagaz asal mein kehta kya hai, aasan bhasha mein), 'risks' (array of strings: client ke liye khatre wali shartein aur unka asar), 'important_clauses' (array of strings), 'explanations' (array of {term, explanation}: mushkil legal shabdon ka aasan matlab), 'improvements' (array of strings: kya badalna chahiye aur sign karne se pehle kya karna chahiye).";
-      const out = await callAI(env, [{ role: "user", content: `Analyze this legal document:\n\n${text.slice(0, 40000)}` }], system, true, await aiOptsFromSettings(env, token));
-      if (!out) { await rollbackUsage(); return err("Failed to analyze document: AI providers unavailable.", 503); }
+        JSON_SYSTEM + " Analyse this legal document like a senior advocate reading a client's papers. Output strictly JSON with keys: 'summary' (string: document asal mein kehta kya hai, aasan bhasha mein), 'key_points' (array of strings: mukhya baatein), 'parties_dates_amounts' (array of strings: paksh/parties, tareekhein, rakam, samay-seema jo document mein hon), 'risks' (array of strings: client ke liye khatre wali shartein aur unka asar), 'important_clauses' (array of strings), 'explanations' (array of {term, explanation}: mushkil legal shabdon ka aasan matlab), 'improvements' (array of strings: kya badalna chahiye aur sign karne se pehle kya karna chahiye), 'extracted_text' (string: photo/scan ho to document ka padha hua text, warna khaali).";
+      const prompt = `Analyze this legal document (${name}):\n\n${text.slice(0, 40000)}`;
+      const out = images.length && !text.trim()
+        ? await callOpenAIVision(env, "Ye photo/scan ek legal document hai. Use dhyaan se padho aur analyse karo. " + prompt, images, system, true)
+        : await callAI(env, [{ role: "user", content: prompt }], system, true, await aiOptsFromSettings(env, token));
+      if (!out) { await rollbackUsage(); return err("Document analysis nahi ho paya. AI service uplabdh nahi hai, thodi der mein dobara try karein.", 503); }
       const a = parseJsonLoose(out.text);
+      const excerpt = (text.trim() || String(a.extracted_text || "")).slice(0, 60000);
       return json({
         document_id: Date.now(),
+        name,
         summary: a.summary || "Summary generated.",
+        key_points: a.key_points || [],
+        parties_dates_amounts: a.parties_dates_amounts || [],
         risks: a.risks || [],
         clauses: a.important_clauses || [],
         explanations: a.explanations || [],
         improvements: a.improvements || [],
+        excerpt,
+        truncated: text.length > 60000 || Boolean(body.truncated),
       });
     }
 
     if (method === "POST" && path === "legal-docs/ask") {
       if (aiMissing(env)) { await rollbackUsage(); return err(AI_MISSING_MSG, 500); }
-      const prompt = `Client ne ek kagaz diya hai aur usi par sawal puchha hai. Vakil ki tarah kagaz padh kar seedha jawab do, khatre aur fayde dono batao. (Document ID: ${body.document_id})\n\n\n\n${body.documentText ? `Document:\n${String(body.documentText).slice(0, 30000)}\n\n` : ""}Question: ${body.question}`;
+      const docText = String(body.documentText || body.excerpt || "");
+      const prompt = `Client ne ek kagaz diya hai aur usi par sawal puchha hai. Vakil ki tarah kagaz padh kar seedha jawab do, khatre aur fayde dono batao. Jo baat kagaz mein na ho woh saaf kaho ki kagaz mein nahi hai.\n\n${docText ? `Document:\n${docText.slice(0, 30000)}\n\n` : ""}Question: ${body.question}`;
       const out = await callAI(env, [{ role: "user", content: prompt }], DOCUMENT_SYSTEM, false, await aiOptsFromSettings(env, token));
       if (!out) { await rollbackUsage(); return err("Failed to process question", 503); }
       return json({ answer: out.text });
+    }
+
+    // PDF/document ke aadhar par draft (notice, jawab, agreement sudhar...)
+    if (method === "POST" && path === "legal-docs/draft") {
+      if (aiMissing(env)) { await rollbackUsage(); return err(AI_MISSING_MSG, 500); }
+      const docText = String(body.documentText || body.excerpt || "");
+      const kind = String(body.kind || "Legal Notice");
+      const instruction = String(body.instruction || "");
+      const prompt = `Neeche diye gaye document ko padh kar uske aadhar par ek poora professional "${kind}" draft karo.
+${instruction ? `Client ki khaas hidayat: ${instruction}\n` : ""}
+Niyam:
+1. Document mein di gayi asal jaankari (naam, tareekh, rakam, paksh) draft mein sahi jagah use karo; jo jaankari na ho wahan "_______" khaali rakho, kuch invent mat karo.
+2. Professional legal English, sahi format: heading, pakshon ka vivaran, tathya, maang/terms, samay-seema, hastakshar ki jagah jahan uchit ho.
+3. Markdown mein do, shuruaat # Title se. Koi intro/outro text nahi.
+
+Document:
+${docText.slice(0, 30000)}`;
+      const out = await callAI(env, [{ role: "user", content: prompt }], DRAFTING_SYSTEM, false, await aiOptsFromSettings(env, token));
+      if (!out) { await rollbackUsage(); return err("Draft nahi ban paya. Thodi der mein dobara try karein.", 503); }
+      return json({ draft: out.text, content: out.text, kind });
     }
 
     // ----- drafting / generator -----
