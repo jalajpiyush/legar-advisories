@@ -1064,6 +1064,25 @@ User Query: "${body.query}"`;
         : err("Chat history save nahi ho payi. Firestore rules check karein.", 502);
     }
 
+    // ----- user app-data: deadlines/research/workflows/files/settings account mein save -----
+    if (path === "user/app-data" && (method === "GET" || method === "PUT" || method === "POST")) {
+      if (!user || !token) return json({ success: false, error: "Unauthorized" }, 401);
+      const keyRaw = String((method === "GET" ? url.searchParams.get("key") : body.key) || "");
+      const key = keyRaw.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 60);
+      if (!key) return err("key chahiye", 400);
+      const field = "appData_" + key;
+      if (method === "GET") {
+        const data = (await fsGet(env, token, `users/${user.uid}`).catch(() => null)) || {};
+        return json({ success: true, value: typeof data[field] === "string" ? data[field] : "" });
+      }
+      const value = typeof body.value === "string" ? body.value : "";
+      if (value.length > 700_000) return err("Data bahut bada hai, account mein save nahi ho paya.", 413);
+      const ok = await fsPatch(env, token, `users/${user.uid}`, {
+        [field]: value, appDataUpdatedAt: new Date().toISOString(),
+      }).catch(() => false);
+      return ok ? json({ success: true }) : err("Save nahi ho paya. Firestore rules check karein.", 502);
+    }
+
     // ----- user profile / plan / dashboard (Firestore REST) -----
     if (method === "GET" && (path === "user/profile" || path === "user/plan-status" || path === "user/dashboard")) {
       if (!user || !token) return json({ success: false, error: "Unauthorized" }, 401);
