@@ -1717,7 +1717,7 @@ User Query: "${body.query}"`;
       const expected = await sha512Hex(reverse);
       const verified = get("hash") === expected;
       if (path.endsWith("webhook")) return json({ success: verified, verified, status });
-      const dest = verified && status === "success" ? "/?payment=success" : "/?payment=failed";
+      const dest = verified && status === "success" ? "/pricing?status=success" : "/pricing?status=failed";
       return Response.redirect(`${url.origin}${dest}`, 302);
     }
 

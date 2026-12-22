@@ -10,6 +10,28 @@ async function authHeader(): Promise<Record<string, string> | null> {
   } catch { return null; }
 }
 
+// Cross-user leak guard: local cache kis uid ka hai, ye yaad rakho. Login par
+// uid badla ho to purane user ka local data na merge hoga, na naye account
+// mein push hoga — cloud se overwrite hoga (cloud khaali ho to khaali).
+const OWNER_KEY = 'legal_advisories_cloud_owner_uid';
+async function currentUid(): Promise<string | null> {
+  try {
+    const { auth } = await import('./auth');
+    return auth.currentUser?.uid || null;
+  } catch { return null; }
+}
+async function ownerChanged(): Promise<boolean> {
+  const uid = await currentUid();
+  if (!uid) return false;
+  const owner = localStorage.getItem(OWNER_KEY);
+  return !!owner && owner !== uid;
+}
+// Login par settings+workspaces dono pull hone ke BAAD App ye bulata hai.
+export async function claimCloudOwnership() {
+  const uid = await currentUid();
+  if (uid) localStorage.setItem(OWNER_KEY, uid);
+}
+
 export function cloudKeyFromScope(scope: string): string {
   try {
     const [, workspace, page] = JSON.parse(scope);
@@ -33,6 +55,7 @@ export function pushCloud(key: string, value: string) {
   const old = timers.get(key);
   if (old) clearTimeout(old);
   timers.set(key, setTimeout(async () => {
+    if (await ownerChanged()) return; // purane user ka data naye account mein nahi
     const headers = await authHeader();
     if (!headers) return;
     try {
@@ -63,6 +86,8 @@ const SETTINGS_KEYS = [
   'legal_advisories_pii_redaction', 'legal_advisories_court_fee_estimator',
   'legal_advisories_reasoning_depth', 'legal_advisories_include_stamp',
   'legal_advisories_auto_open_studio', 'legal_advisories_ai_engine',
+  'legal_advisories_notify_email', 'legal_advisories_notify_push',
+  'legal_advisories_notify_marketing', 'legal_advisories_data_sharing',
 ];
 
 export function pushSettingsToCloud() {
@@ -75,31 +100,54 @@ export function pushSettingsToCloud() {
 }
 
 export async function pullSettingsFromCloud() {
+  const changed = await ownerChanged();
   const raw = await pullCloud('settings');
-  if (!raw) { pushSettingsToCloud(); return; }
+  if (changed) {
+    // Dusra user: purani chamber/settings saaf karke sirf cloud wala rakho.
+    for (const k of SETTINGS_KEYS) localStorage.removeItem(k);
+  }
+  if (!raw) {
+    if (!changed) pushSettingsToCloud();
+    return;
+  }
   try {
     const saved = JSON.parse(raw);
     for (const k of SETTINGS_KEYS) {
       if (typeof saved[k] === 'string') localStorage.setItem(k, saved[k]);
+      else if (changed) localStorage.removeItem(k);
     }
   } catch { /* kharab data: local hi chalega */ }
 }
 
 export async function pullWorkspacesFromCloud() {
+  const changed = await ownerChanged();
   const raw = await pullCloud('workspaces');
   if (!raw) {
-    const local = localStorage.getItem('legal_advisories_workspaces');
-    if (local) pushCloud('workspaces', local);
+    if (changed) {
+      localStorage.removeItem('legal_advisories_workspaces');
+      localStorage.removeItem('legal_advisories_active_workspace_id');
+      window.dispatchEvent(new CustomEvent('workspace-changed', { detail: {} }));
+    } else {
+      const local = localStorage.getItem('legal_advisories_workspaces');
+      if (local) pushCloud('workspaces', local);
+    }
     return;
   }
   try {
     const server = JSON.parse(raw);
-    const local = JSON.parse(localStorage.getItem('legal_advisories_workspaces') || '[]');
     if (Array.isArray(server)) {
-      const merged = mergeById(server, Array.isArray(local) ? local : []);
-      localStorage.setItem('legal_advisories_workspaces', JSON.stringify(merged));
-      window.dispatchEvent(new CustomEvent('workspace-changed', { detail: {} }));
-      if (merged.length !== server.length) pushCloud('workspaces', JSON.stringify(merged));
+      if (changed) {
+        // Dusra user: local merge/push-back band, cloud hi sach hai.
+        localStorage.setItem('legal_advisories_workspaces', JSON.stringify(server));
+        localStorage.removeItem('legal_advisories_active_workspace_id');
+        window.dispatchEvent(new CustomEvent('workspace-changed', { detail: {} }));
+      } else {
+        const local = JSON.parse(localStorage.getItem('legal_advisories_workspaces') || '[]');
+        const merged = mergeById(server, Array.isArray(local) ? local : []);
+        localStorage.setItem('legal_advisories_workspaces', JSON.stringify(merged));
+        window.dispatchEvent(new CustomEvent('workspace-changed', { detail: {} }));
+        if (merged.length !== server.length) pushCloud('workspaces', JSON.stringify(merged));
+      }
     }
   } catch { /* local hi chalega */ }
 }

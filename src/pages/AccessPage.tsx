@@ -25,6 +25,7 @@ import {
   updateProfile,
 } from "../lib/auth";
 import { useReducedMotion } from "motion/react";
+import { useSiteSettings } from "../lib/siteSettings";
 import "./access.css";
 
 const goals = [
@@ -167,6 +168,10 @@ function Brand() {
   );
 }
 export function AccessPage({ signup }: { signup: boolean }) {
+  const site = useSiteSettings().site;
+  const signupAllowed = site.signupEnabled !== false;
+  const googleAllowed = site.googleLoginEnabled !== false;
+  const emailAllowed = site.emailLoginEnabled !== false;
   const [step, set] = useState<Step>(signup ? "tasks" : "choice");
   const [chosen, choose] = useState<number[]>([]);
   const [email, mail] = useState(""),
@@ -205,6 +210,18 @@ export function AccessPage({ signup }: { signup: boolean }) {
       go("password");
       return;
     }
+    if (signup && !signupAllowed) {
+      warn("New sign-ups are currently closed. Please sign in with an existing account or contact support.");
+      return;
+    }
+    if (google && !googleAllowed) {
+      warn("Google sign-in is currently unavailable. Please use email and password.");
+      return;
+    }
+    if (!google && !emailAllowed && step !== "reset") {
+      warn("Email sign-in is currently unavailable. Please use Google or contact support.");
+      return;
+    }
     if (signup && !accepted) {
       warn("Please review and accept the terms before creating your account.");
       return;
@@ -213,7 +230,10 @@ export function AccessPage({ signup }: { signup: boolean }) {
     warn("");
     try {
       if (google) {
-        await googleSignIn();
+        const user = await googleSignIn();
+        // Popup cancel/block par googleSignIn null deta hai — dashboard
+        // redirect mat karo, yahin ruk kar dobara try karne do.
+        if (!user) return;
         enter();
         return;
       }
@@ -393,32 +413,53 @@ export function AccessPage({ signup }: { signup: boolean }) {
                     </span>
                   </label>
                 )}
-                <button
-                  className="access-primary"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => submit(true)}
-                >
-                  <img src="/apps/google.svg" width="18" alt="" />
-                  Continue with Google
-                </button>
-                <div className="access-or">or</div>
-                <button
-                  type="button"
-                  className="access-secondary"
-                  disabled={busy}
-                  onClick={() => {
-                    if (signup && !accepted) {
-                      warn(
-                        "Please review and accept the terms before continuing.",
-                      );
-                      return;
-                    }
-                    go("email");
-                  }}
-                >
-                  Continue with email
-                </button>
+                {signup && !signupAllowed ? (
+                  <p role="status">
+                    New sign-ups are currently closed.{" "}
+                    <a href="/login">Sign in</a> with an existing account.
+                  </p>
+                ) : (
+                  <>
+                    {googleAllowed && (
+                      <button
+                        className="access-primary"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => submit(true)}
+                      >
+                        <img src="/apps/google.svg" width="18" alt="" />
+                        Continue with Google
+                      </button>
+                    )}
+                    {googleAllowed && emailAllowed && (
+                      <div className="access-or">or</div>
+                    )}
+                    {emailAllowed && (
+                      <button
+                        type="button"
+                        className="access-secondary"
+                        disabled={busy}
+                        onClick={() => {
+                          if (signup && !accepted) {
+                            warn(
+                              "Please review and accept the terms before continuing.",
+                            );
+                            return;
+                          }
+                          go("email");
+                        }}
+                      >
+                        Continue with email
+                      </button>
+                    )}
+                    {!googleAllowed && !emailAllowed && (
+                      <p role="status">
+                        Sign-in is temporarily unavailable. Please contact
+                        support.
+                      </p>
+                    )}
+                  </>
+                )}
                 {!signup && (
                   <p>
                     By continuing you agree to the
@@ -426,14 +467,16 @@ export function AccessPage({ signup }: { signup: boolean }) {
                     <Policies />.
                   </p>
                 )}
-                <p>
-                  {signup
-                    ? "Already have an account?"
-                    : "New to Legal Advisories?"}{" "}
-                  <a href={signup ? "/login" : "/signup"}>
-                    {signup ? "Sign in" : "Sign up"}
-                  </a>
-                </p>
+                {(signup || signupAllowed) && (
+                  <p>
+                    {signup
+                      ? "Already have an account?"
+                      : "New to Legal Advisories?"}{" "}
+                    <a href={signup ? "/login" : "/signup"}>
+                      {signup ? "Sign in" : "Sign up"}
+                    </a>
+                  </p>
+                )}
               </>
             )}
             {(step === "email" || step === "reset") && (

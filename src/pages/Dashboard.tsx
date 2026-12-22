@@ -17,6 +17,8 @@ import ReactMarkdown from "react-markdown";
 import { addHistoryItem, updateHistoryItemMessages, getHistoryItem, ChatMessage } from "../lib/history";
 import { sendEmailVerification, auth } from '../lib/auth';
 import { useLiveVoice } from '../hooks/useLiveVoice';
+import { chatSeed } from '../lib/chatSeed';
+import { AppPicker, reviewDraft } from '../components/ChatApps';
 
 import Hammer from 'hammerjs';
 
@@ -508,6 +510,19 @@ export function Dashboard({
     };
     window.addEventListener('use-template', handleUseTemplate);
 
+    // chatSeed consume: templates/workflows/guidance/vault-attach/command
+    // palette ka prompt+files yahan aata hai (mount par bhi, event par bhi).
+    const consumeChatSeed = () => {
+      const seed = chatSeed.current;
+      if (!seed) return;
+      chatSeed.current = null;
+      if (seed.prompt) setPrompt(seed.prompt);
+      if (seed.files && seed.files.length) setUploadedFiles(seed.files);
+      setTimeout(() => { textareaRef.current?.focus(); }, 100);
+    };
+    consumeChatSeed();
+    window.addEventListener('chat-seed', consumeChatSeed);
+
     const pendingPrompt = localStorage.getItem('pending_template_prompt');
     if (pendingPrompt) {
       localStorage.removeItem('pending_template_prompt');
@@ -520,10 +535,17 @@ export function Dashboard({
     return () => {
       window.removeEventListener('start-new-chat', handleStartNewChat);
       window.removeEventListener('use-template', handleUseTemplate);
+      window.removeEventListener('chat-seed', consumeChatSeed);
     };
   }, [onChatIdChange]);
 
   const [isVaultModalOpen, setIsVaultModalOpen] = useState(false);
+  const [appsOpen, setAppsOpen] = useState(false);
+  useEffect(() => {
+    const toggleApps = () => setAppsOpen(open => !open);
+    window.addEventListener('chat-apps', toggleApps);
+    return () => window.removeEventListener('chat-apps', toggleApps);
+  }, []);
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "auto" });
   }, [chatHistory]);
@@ -833,7 +855,7 @@ export function Dashboard({
 
       {/* Left Pane: Advisory Chat Container */}
       <div 
-        style={isStudioOpen && activeStudioDoc ? { width: `calc(${splitRatio}% - 4px)` } : undefined}
+        style={isStudioOpen && activeStudioDoc && typeof window !== 'undefined' && window.innerWidth >= 1024 ? { width: `calc(${splitRatio}% - 4px)` } : undefined}
         className={`flex flex-1 flex-col items-center h-full overflow-y-auto ${
           isStudioOpen && activeStudioDoc 
             ? 'px-4 lg:px-6 pt-20 md:pt-14 pb-6 min-w-0 w-full relative' 
@@ -1153,7 +1175,7 @@ ${msg.content}`).join('\n\n---\n\n')}
                 <div className="px-3 py-2 text-xs font-semibold text-gray-400 dark:text-neutral-500 uppercase tracking-wider">Recent Projects</div>
                 <div className="px-4 py-2 text-[13px] text-gray-500 dark:text-neutral-400 italic">No recent projects</div>
                 <div className="h-px bg-gray-100 dark:bg-neutral-800 my-1"></div>
-                <button className="w-full text-left px-4 py-2 text-[14px] font-medium text-blue-600 hover:bg-blue-50 transition-colors">+ Create New Project</button>
+                <button onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: { page: 'vault' } }))} className="w-full text-left px-4 py-2 text-[14px] font-medium text-blue-600 hover:bg-blue-50 transition-colors">+ Create New Project</button>
               </div>
             </div>
             
@@ -1166,7 +1188,7 @@ ${msg.content}`).join('\n\n---\n\n')}
                 <div className="px-3 py-2 text-xs font-semibold text-gray-400 dark:text-neutral-500 uppercase tracking-wider">Active Matters</div>
                 <div className="px-4 py-2 text-[13px] text-gray-500 dark:text-neutral-400 italic">No active matters</div>
                 <div className="h-px bg-gray-100 dark:bg-neutral-800 my-1"></div>
-                <button className="w-full text-left px-4 py-2 text-[14px] font-medium text-blue-600 hover:bg-blue-50 transition-colors">View All Matters</button>
+                <button onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: { page: 'cases' } }))} className="w-full text-left px-4 py-2 text-[14px] font-medium text-blue-600 hover:bg-blue-50 transition-colors">View All Matters</button>
               </div>
             </div>
           </div>
@@ -1174,6 +1196,20 @@ ${msg.content}`).join('\n\n---\n\n')}
 
         {/* Input area */}
         <div className="bg-[#f9f9fa] dark:bg-neutral-950 border border-gray-200 dark:border-neutral-800/80 rounded-xl sm:rounded-2xl p-3 sm:p-4 flex flex-col relative focus-within:ring-2 focus-within:ring-gray-200 dark:ring-neutral-800 dark:focus-within:ring-neutral-700 transition-all shadow-[0_2px_12px_rgb(0,0,0,0.02)]">
+          {appsOpen && (
+            <AppPicker
+              query=""
+              active={-1}
+              close={() => setAppsOpen(false)}
+              choose={(id) => {
+                setAppsOpen(false);
+                const lastReply = [...chatHistory].reverse().find(m => m.role === 'model')?.content || '';
+                const content = lastReply || prompt;
+                const title = (content.split("\n").find(line => line.trim()) || 'Legal Advisories chat').replace(/[#*_]/g, '').trim().slice(0, 80);
+                reviewDraft(id, title, content);
+              }}
+            />
+          )}
           {uploadedFiles.length > 0 && (
             <div className="flex flex-wrap gap-2 mb-4">
               {uploadedFiles.map((file, index) => (
@@ -1396,7 +1432,7 @@ ${msg.content}`).join('\n\n---\n\n')}
         {/* Vault Modal */}
         {isVaultModalOpen && (
           <div className="fixed inset-0 bg-black/20 flex items-center justify-center z-[100]">
-            <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl w-[400px] overflow-hidden flex flex-col">
+            <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl w-[min(400px,calc(100vw-2rem))] overflow-hidden flex flex-col">
               <div className="px-4 py-3 border-b flex items-center justify-between">
                 <h3 className="font-semibold text-gray-800 dark:text-neutral-200">Select Vault Project</h3>
                 <button onClick={() => setIsVaultModalOpen(false)} className="text-gray-400 dark:text-neutral-500 hover:text-gray-600 dark:text-neutral-400">
@@ -1429,7 +1465,7 @@ ${msg.content}`).join('\n\n---\n\n')}
         {/* Knowledge Base Modal */}
         {isKbModalOpen && (
           <div className="fixed inset-0 bg-black/20 flex items-center justify-center z-[100]">
-            <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl w-[400px] overflow-hidden flex flex-col">
+            <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl w-[min(400px,calc(100vw-2rem))] overflow-hidden flex flex-col">
               <div className="px-4 py-3 border-b flex items-center justify-between">
                 <h3 className="font-semibold text-gray-800 dark:text-neutral-200">Select Knowledge Base</h3>
                 <button onClick={() => setIsKbModalOpen(false)} className="text-gray-400 dark:text-neutral-500 hover:text-gray-600 dark:text-neutral-400">
@@ -1476,7 +1512,7 @@ ${msg.content}`).join('\n\n---\n\n')}
       {/* Right Pane: Document Studio Panel (Split-Screen) */}
       {isStudioOpen && activeStudioDoc && (
         <div 
-          style={{ width: `calc(${100 - splitRatio}% - 4px)` }}
+          style={typeof window !== 'undefined' && window.innerWidth >= 1024 ? { width: `calc(${100 - splitRatio}% - 4px)` } : undefined}
           className="fixed inset-0 z-40 lg:relative lg:inset-auto w-full h-full shrink-0 border-t lg:border-t-0 lg:border-l border-neutral-200 dark:border-neutral-800 shadow-2xl overflow-hidden"
         >
           <DocumentStudioPanel
@@ -1562,7 +1598,9 @@ ${msg.content}`).join('\n\n---\n\n')}
                   <motion.button 
                     whileHover={{ scale: 1.05 }}
                     whileTap={{ scale: 0.95 }}
-                    onClick={() => {}}
+                    onClick={toggleVoiceMode}
+                    aria-label="Stop voice assistant"
+                    title="Tap to stop"
                     className={`relative z-10 w-28 h-28 rounded-full flex items-center justify-center text-white shadow-2xl transition-all duration-500 ${
                       voiceState === 'error' ? 'bg-red-500' :
                       'bg-black/90 backdrop-blur-xl border border-white/10'

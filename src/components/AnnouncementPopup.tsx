@@ -7,10 +7,19 @@ import { useSiteSettings } from '../lib/siteSettings';
 // so the existing website UI is unchanged by default.
 export function AnnouncementPopup() {
   const settings = useSiteSettings();
-  const [closed, setClosed] = useState(false);
+  // Popup/banner dismiss yaad rakho: wahi content dobara na khule.
+  // Content badle (title/message/coupon) to naya popup phir dikhega.
+  const [closedKey, setClosedKey] = useState<string | null>(() => {
+    try { return localStorage.getItem('la_dismissed_announcement'); } catch { return null; }
+  });
+  const [bannerClosedKey, setBannerClosedKey] = useState<string | null>(() => {
+    try { return localStorage.getItem('la_dismissed_offer_banner'); } catch { return null; }
+  });
   const [notification, setNotification] = useState<any>(null);
   const [offer, setOffer] = useState<any>(null);
-  const [offerClosed, setOfferClosed] = useState(false);
+  const [offerClosedKey, setOfferClosedKey] = useState<string | null>(() => {
+    try { return localStorage.getItem('la_dismissed_offer'); } catch { return null; }
+  });
   const [dismissedId, setDismissedId] = useState<string | null>(() => {
     try { return localStorage.getItem('la_dismissed_notification_id'); } catch { return null; }
   });
@@ -48,9 +57,12 @@ export function AnnouncementPopup() {
 
   const a = settings?.announcement;
   const banner = settings?.offerBanner;
-  const showPopup = !closed && a?.enabled && (a.title || a.message);
-  const showOffer = !showPopup && !offerClosed && !!offer && (offer.title || offer.message);
-  const showBanner = banner?.enabled && banner.text;
+  const announcementKey = a ? [a.title, a.message, a.couponCode].join('|') : '';
+  const offerKey = offer ? String(offer.id || [offer.title, offer.message, offer.couponCode].join('|')) : '';
+  const bannerKey = banner ? [banner.text, banner.couponCode].join('|') : '';
+  const showPopup = closedKey !== announcementKey && a?.enabled && (a.title || a.message);
+  const showOffer = !showPopup && offerClosedKey !== offerKey && !!offer && (offer.title || offer.message);
+  const showBanner = bannerClosedKey !== bannerKey && banner?.enabled && banner.text;
   const showNotification = !!notification && String(notification.id) !== dismissedId;
 
   if (!showPopup && !showBanner && !showNotification && !showOffer) return null;
@@ -58,9 +70,19 @@ export function AnnouncementPopup() {
   return (
     <>
       {showBanner && (
-        <div className="fixed top-0 inset-x-0 z-[90] bg-neutral-900 text-white text-center text-sm py-2 px-4">
+        <div className="fixed top-0 inset-x-0 z-[90] bg-neutral-900 text-white text-center text-sm py-2 px-10">
           {banner.text}
           {banner.couponCode && <span className="ml-2 font-semibold tracking-wide">{banner.couponCode}</span>}
+          <button
+            onClick={() => {
+              setBannerClosedKey(bannerKey);
+              try { localStorage.setItem('la_dismissed_offer_banner', bannerKey); } catch {}
+            }}
+            aria-label="Close banner"
+            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg text-white/70 hover:text-white hover:bg-white/10"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
       {showNotification && (
@@ -91,7 +113,10 @@ export function AnnouncementPopup() {
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" role="dialog" aria-modal="true">
           <div className="relative w-full max-w-md rounded-2xl bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 shadow-2xl p-8 text-center">
             <button
-              onClick={() => setClosed(true)}
+              onClick={() => {
+                setClosedKey(announcementKey);
+                try { localStorage.setItem('la_dismissed_announcement', announcementKey); } catch {}
+              }}
               aria-label="Close"
               className="absolute top-3 right-3 p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-neutral-200 hover:bg-gray-100 dark:hover:bg-neutral-800"
             >
@@ -125,7 +150,10 @@ export function AnnouncementPopup() {
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" role="dialog" aria-modal="true">
           <div className="relative w-full max-w-md rounded-2xl bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 shadow-2xl p-8 text-center">
             <button
-              onClick={() => setOfferClosed(true)}
+              onClick={() => {
+                setOfferClosedKey(offerKey);
+                try { localStorage.setItem('la_dismissed_offer', offerKey); } catch {}
+              }}
               aria-label="Close"
               className="absolute top-3 right-3 p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-neutral-200 hover:bg-gray-100 dark:hover:bg-neutral-800"
             >

@@ -25,21 +25,20 @@ export interface PayUOrderResponse {
 }
 
 /**
- * Calls the Railway backend to create a PayU order and retrieve signed form params.
- * The backend handles hash calculation and merchant credentials securely.
+ * Cloudflare backend (/api/payu/create-order) se signed PayU params lo.
+ * Backend login maangta hai, isliye Firebase ID token header mein jata hai.
+ * Jawab { success, action, params } hota hai — params unwrap karke dete hain.
+ * Merchant keys na hon to backend saaf error deta hai; khaali form kabhi
+ * submit nahi hota (redirectToPayU bhi pehle jaanchta hai).
  */
 export async function createPayUOrder(params: CreateOrderParams): Promise<PayUOrderResponse> {
   const currentUser = auth.currentUser;
   if (!currentUser) {
-    throw new Error("User must be authenticated to initiate payment.");
+    throw new Error("Pehle login karein, phir payment karein.");
   }
 
   const token = await currentUser.getIdToken();
-  const metaEnv = (import.meta as any).env || {};
-  const backendBaseUrl = metaEnv.VITE_RAILWAY_BACKEND_URL || metaEnv.VITE_BACKEND_URL || "";
-  const endpoint = `${backendBaseUrl}/api/payment/create-order`;
-
-  const response = await fetch(endpoint, {
+  const response = await fetch("/api/payu/create-order", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -50,31 +49,32 @@ export async function createPayUOrder(params: CreateOrderParams): Promise<PayUOr
       productinfo: params.productinfo,
       firstname: params.firstname || currentUser.displayName || "Customer",
       email: params.email || currentUser.email || "",
-      phone: params.phone || "9999999999",
+      phone: params.phone || "",
       planId: params.planId,
       couponCode: params.couponCode || null,
-      origin: window.location.origin,
+      // PayU pehle backend par aaye (hash verify ho), phir backend
+      // /pricing?status=success|failed par bhejta hai jise Billing padhta hai.
+      surl: `${window.location.origin}/api/payu/success`,
+      furl: `${window.location.origin}/api/payu/failure`,
     }),
   });
 
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.error || "Failed to create payment order from Railway backend.");
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data?.params) {
+    throw new Error(
+      data?.error ||
+        "Payment abhi shuru nahi ho paya. Payment gateway ki keys lagi hain ya nahi, support se confirm karein."
+    );
   }
 
-  return data as PayUOrderResponse;
+  return { ...data.params, action: data.action } as PayUOrderResponse;
 }
 
 /**
- * Redirects the user to the PayU gateway page by dynamically generating
- * and submitting a hidden HTML form with backend-signed fields.
+ * Signed fields ke saath hidden form PayU gateway par submit karo.
+ * Zaroori field khaali ho to form submit hi mat karo — saaf error do.
  */
 export function redirectToPayU(payuData: PayUOrderResponse): void {
-  const form = document.createElement("form");
-  form.method = "POST";
-  form.action = payuData.action;
-  form.target = "_self"; // Redirects current frame/window safely
-
   const fields: (keyof PayUOrderResponse)[] = [
     "key",
     "txnid",
@@ -87,6 +87,17 @@ export function redirectToPayU(payuData: PayUOrderResponse): void {
     "furl",
     "hash",
   ];
+  const missing = fields.filter((field) => field !== "phone" && !payuData[field]);
+  if (!payuData.action || missing.length) {
+    throw new Error(
+      "Payment gateway se poori jaankari nahi mili, isliye payment shuru nahi hua. Dobara try karein ya support se sampark karein."
+    );
+  }
+
+  const form = document.createElement("form");
+  form.method = "POST";
+  form.action = payuData.action;
+  form.target = "_self";
 
   fields.forEach((field) => {
     if (payuData[field]) {

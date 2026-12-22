@@ -82,7 +82,12 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
     const urlParams = new URLSearchParams(window.location.search);
     const status = urlParams.get('status');
     if (status === 'success') {
-      // A redirect alone does not confirm payment. The live subscription listener supplies the plan.
+      // Redirect akela payment confirm nahi karta; asli plan live
+      // subscription listener se aata hai — isliye shabdon mein saaf rakho.
+      setPaymentNotice({
+        type: 'success',
+        message: 'Payment gateway se wapas aa gaye. Plan confirm hote hi yahan update dikhega.'
+      });
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (status === 'failed' || status === 'error') {
       setPaymentNotice({
@@ -231,7 +236,7 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
     return Math.floor(basePrice * (1 - (appliedCoupon.discountValue || 0) / 100));
   };
 
-  // Handle PayU order initiation via Railway backend
+  // Handle PayU order initiation via Cloudflare backend
   const handleSubscribe = async (planId: string, planName: string, basePrice: number) => {
     const currentUser = auth.currentUser;
     if (!currentUser) {
@@ -246,7 +251,7 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
       const finalPrice = getDiscountedPriceRaw(basePrice, planId);
       const selectedCycle = isYearly ? "Yearly" : "Monthly";
 
-      // 1. Call Railway backend to create order & generate PayU params (hash calculated server-side)
+      // 1. Call Cloudflare backend to create order & generate PayU params (hash calculated server-side)
       const payuParams = await createPayUOrder({
         amount: finalPrice,
         productinfo: `${planName} (${selectedCycle})`,
@@ -563,6 +568,7 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
         </h3>
         <div className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-xl overflow-hidden shadow-sm">
           {history.length > 0 ? (
+            <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-gray-200">
               <thead className="bg-gray-50 dark:bg-neutral-900">
                 <tr>
@@ -597,6 +603,7 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
                 ))}
               </tbody>
             </table>
+            </div>
           ) : (
             <div className="p-8 text-center text-gray-500 dark:text-neutral-400 text-sm">
               No previous payment transactions found.

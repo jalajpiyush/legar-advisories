@@ -1,21 +1,28 @@
 import {prepareChat} from "../lib/chatSeed";
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  Search, 
-  FileText, 
-  LayoutDashboard, 
-  Sparkles, 
-  Wand2, 
-  Folder, 
-  Settings, 
-  Command, 
-  BookOpen, 
-  Clock, 
-  ShieldCheck, 
+import {
+  Search,
+  FileText,
+  LayoutDashboard,
+  Sparkles,
+  Wand2,
+  Folder,
+  Settings,
+  Command,
+  BookOpen,
+  Clock,
+  ShieldCheck,
   HelpCircle,
   Briefcase,
-  Plus
+  Plus,
+  CreditCard,
+  Workflow,
+  Library,
+  Database,
+  Compass,
+  Lightbulb,
+  PenLine
 } from 'lucide-react';
 import { PageId } from './Sidebar';
 
@@ -27,7 +34,7 @@ const quickActions = [
   { id: 'new-chat', label: 'Start New Chat', icon: Plus, category: 'Actions' },
 ];
 
-const pages: { id: PageId; label: string; icon: React.ElementType; category: string }[] = [
+const pages: { id: PageId; label: string; icon: React.ElementType; category: string; keywords?: string }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, category: 'Pages' },
   { id: 'vault', label: 'Vault', icon: Folder, category: 'Pages' },
   { id: 'document-analysis', label: 'Document Analysis', icon: FileText, category: 'Pages' },
@@ -36,8 +43,15 @@ const pages: { id: PageId; label: string; icon: React.ElementType; category: str
   { id: 'generator', label: 'Document Generator', icon: Wand2, category: 'Pages' },
   { id: 'history', label: 'History', icon: Clock, category: 'Pages' },
   { id: 'compliance', label: 'Compliance Checker', icon: ShieldCheck, category: 'Pages' },
-  { id: 'options', label: 'Settings', icon: Settings, category: 'Pages' },
+  { id: 'options', label: 'Settings', icon: Settings, category: 'Pages', keywords: 'profile account preferences chamber' },
   { id: 'help', label: 'Help & Support', icon: HelpCircle, category: 'Pages' },
+  { id: 'billing', label: 'Billing & Plans', icon: CreditCard, category: 'Pages', keywords: 'pricing subscription payment upgrade plan paisa' },
+  { id: 'workflows', label: 'Workflows', icon: Workflow, category: 'Pages', keywords: 'automation steps process' },
+  { id: 'library', label: 'Library', icon: Library, category: 'Pages', keywords: 'books documents files' },
+  { id: 'knowledge', label: 'Knowledge Bases', icon: Database, category: 'Pages', keywords: 'kb knowledge base documents' },
+  { id: 'guidance', label: 'Guidance', icon: Compass, category: 'Pages', keywords: 'guide salah help topics' },
+  { id: 'tips', label: 'Tips', icon: Lightbulb, category: 'Pages', keywords: 'tricks sujhav' },
+  { id: 'create', label: 'Create New', icon: PenLine, category: 'Pages', keywords: 'draft notice agreement template naya banao' },
 ];
 
 const aiActions = [
@@ -76,8 +90,12 @@ export function CommandPalette({ onNavigate }: CommandPaletteProps) {
   }, [isOpen]);
 
   const allItems = [...quickActions, ...pages, ...aiActions];
-  const filteredItems = query 
-    ? allItems.filter(item => item.label.toLowerCase().includes(query.toLowerCase()))
+  const filteredItems = query
+    ? allItems.filter(item => {
+        const q = query.toLowerCase().trim();
+        const haystack = `${item.label} ${(item as any).keywords || ''} ${item.category}`.toLowerCase();
+        return q.split(/\s+/).every(word => haystack.includes(word));
+      })
     : allItems;
 
   useEffect(() => {

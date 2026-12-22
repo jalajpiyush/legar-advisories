@@ -2,9 +2,17 @@ import React, { useState } from 'react';
 import { ArrowLeft, FileText, Clock, Users, HelpCircle, Search, Edit3, BookOpen, FileCode, CheckSquare } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { ExportMenu } from '../components/ExportMenu';
+import { prepareChat } from '../lib/chatSeed';
 
-export function CaseDetail({ caseData, onBack }: { caseData: any, onBack: () => void }) {
-  const [activeTab, setActiveTab] = useState('Overview');
+export function CaseDetail({ caseData, onBack, initialTab = 'Overview' }: { caseData: any, onBack: () => void, initialTab?: string }) {
+  const [activeTab, setActiveTab] = useState(initialTab);
+  const [question, setQuestion] = useState('');
+  const askInChat = () => {
+    const q = question.trim();
+    prepareChat(
+      `Case: ${caseData.title}${caseData.caseType ? ` (${caseData.caseType})` : ''}${caseData.description ? `\n${caseData.description}` : ''}\n\n${q || 'Is case par salah dein: mukhya mudde, kanooni sthiti aur agle kadam batayein.'}`
+    );
+  };
 
   const tabs = [
     { name: 'Overview', icon: BookOpen },
@@ -108,7 +116,7 @@ ${caseData.description || "No description provided."}`}
             <div className="bg-white dark:bg-neutral-900 rounded-xl border border-gray-200 dark:border-neutral-800 shadow-sm overflow-hidden flex flex-col h-[600px]">
               <div className="p-4 border-b border-gray-200 dark:border-neutral-800 flex justify-between items-center bg-gray-50 dark:bg-neutral-900">
                 <h3 className="font-semibold text-gray-900 dark:text-white">Case Documents</h3>
-                <button className="px-3 py-1.5 bg-[var(--ink)] text-white rounded-lg text-sm font-medium hover:bg-neutral-700 transition-colors">
+                <button onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: { page: 'vault' } }))} className="px-3 py-1.5 bg-[var(--ink)] text-white rounded-lg text-sm font-medium hover:bg-neutral-700 transition-colors">
                   Upload Document
                 </button>
               </div>
@@ -141,10 +149,13 @@ ${caseData.description || "No description provided."}`}
                 <div className="relative">
                   <input
                     type="text"
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') askInChat(); }}
                     placeholder="Ask a question about this matter..."
                     className="w-full bg-white dark:bg-neutral-900 border border-gray-300 dark:border-neutral-700 rounded-xl pl-4 pr-12 py-3 text-sm focus:outline-none focus:border-[var(--ink)] focus:ring-1 focus:ring-[var(--ink)] text-gray-900 dark:text-white"
                   />
-                  <button className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-[var(--ink)] text-white rounded-lg hover:bg-neutral-700 transition-colors">
+                  <button onClick={askInChat} aria-label="Ask in chat" className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-[var(--ink)] text-white rounded-lg hover:bg-neutral-700 transition-colors">
                     <ArrowLeft className="w-4 h-4 rotate-180" />
                   </button>
                 </div>

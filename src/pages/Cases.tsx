@@ -28,6 +28,7 @@ export function Cases() {
   const [isEditing, setIsEditing] = useState(false);
   const [currentCaseId, setCurrentCaseId] = useState<string | null>(null);
   const [selectedCase, setSelectedCase] = useState<Case | null>(null);
+  const [selectedTab, setSelectedTab] = useState('Overview');
   
   const [formData, setFormData] = useState<Partial<Case>>({
     title: '',
@@ -140,7 +141,7 @@ export function Cases() {
 
   if (loading) {
     if (selectedCase) {
-    return <CaseDetail caseData={selectedCase} onBack={() => setSelectedCase(null)} />;
+    return <CaseDetail caseData={selectedCase} initialTab={selectedTab} onBack={() => setSelectedCase(null)} />;
   }
 
   return (
@@ -151,7 +152,7 @@ export function Cases() {
   }
 
   if (selectedCase) {
-    return <CaseDetail caseData={selectedCase} onBack={() => setSelectedCase(null)} />;
+    return <CaseDetail caseData={selectedCase} initialTab={selectedTab} onBack={() => setSelectedCase(null)} />;
   }
 
   return (
@@ -196,7 +197,7 @@ export function Cases() {
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {filteredCases.map(c => (
-            <div key={c.id} onClick={() => setSelectedCase(c)} className="group relative rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 p-5 transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 cursor-pointer">
+            <div key={c.id} onClick={() => { setSelectedTab('Overview'); setSelectedCase(c); }} className="group relative rounded-xl border border-neutral-200 bg-white dark:bg-neutral-900 p-5 transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 cursor-pointer">
               <div className="mb-3 flex items-start justify-between">
                 <div className="flex items-center gap-2">
                   <FolderOpen className="h-5 w-5 text-[var(--ink)]" />
@@ -240,11 +241,11 @@ export function Cases() {
               </div>
               
               <div className="flex border-t border-neutral-100 pt-3 dark:border-neutral-800">
-                <button className="flex flex-1 items-center justify-center gap-2 text-sm text-neutral-500 hover:text-[var(--ink)]">
+                <button onClick={(e) => { e.stopPropagation(); setSelectedTab('Documents'); setSelectedCase(c); }} className="flex flex-1 items-center justify-center gap-2 text-sm text-neutral-500 hover:text-[var(--ink)]">
                   <FileText className="h-4 w-4" /> Docs
                 </button>
                 <div className="w-px bg-neutral-100 dark:bg-neutral-800" />
-                <button className="flex flex-1 items-center justify-center gap-2 text-sm text-neutral-500 hover:text-[var(--ink)]">
+                <button onClick={(e) => { e.stopPropagation(); setSelectedTab('Questions'); setSelectedCase(c); }} className="flex flex-1 items-center justify-center gap-2 text-sm text-neutral-500 hover:text-[var(--ink)]">
                   <MessageSquare className="h-4 w-4" /> Chats
                 </button>
               </div>
