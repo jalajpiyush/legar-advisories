@@ -10,13 +10,13 @@ export const PAGE_SEO_MAP: Record<string, PageSEO> = {
   desk:{title:"Document desk – Legal Advisories",description:"Search your workspace, compare drafts and review client documents.",canonical:"https://legaladvisories.in/workspace/desk"},
   integrations:{title:"Integrations – Legal Advisories",description:"Prepare email, calendar and Word drafts.",canonical:"https://legaladvisories.in/integrations"},
   landing: {
-    title: "Legal Advisories – AI-Powered Legal Research & Document Analysis",
-    description: "Legal Advisories provides AI-powered legal research, legal document analysis and access to Indian laws and legal information.",
+    title: "Legal Advisories – Your Personal Lawyer, Anytime",
+    description: "Legal Advisories is your personal lawyer, anytime. Ask legal questions, research the law, draft documents and review contracts and case papers.",
     canonical: "https://legaladvisories.in/",
   },
   about: {
     title: "About Us – Legal Advisories",
-    description: "Learn about Legal Advisories, our mission to empower legal professionals with AI-driven intelligence, and our engineering standards.",
+    description: "Learn about Legal Advisories, our mission to empower legal professionals, and our engineering standards.",
     canonical: "https://legaladvisories.in/about",
   },
   contact: {
@@ -30,17 +30,17 @@ export const PAGE_SEO_MAP: Record<string, PageSEO> = {
     canonical: "https://legaladvisories.in/contact",
   },
   research: {
-    title: "AI Legal Research – Legal Advisories",
-    description: "High-precision Indian case law search, statutory precedent analysis, and multi-bench judicial intelligence.",
+    title: "Legal Research – Legal Advisories",
+    description: "High-precision case law search, statutory precedent analysis, and multi-bench judicial intelligence.",
     canonical: "https://legaladvisories.in/legal-research",
   },
   "legal-research": {
-    title: "AI Legal Research – Legal Advisories",
-    description: "High-precision Indian case law search, statutory precedent analysis, and multi-bench judicial intelligence.",
+    title: "Legal Research – Legal Advisories",
+    description: "High-precision case law search, statutory precedent analysis, and multi-bench judicial intelligence.",
     canonical: "https://legaladvisories.in/legal-research",
   },
   "document-analysis": {
-    title: "AI Document Analysis & Contract Review – Legal Advisories",
+    title: "Document Analysis & Contract Review – Legal Advisories",
     description: "Instant contract review, clause risk scoring, redlining suggestions, and multi-document synthesis calibrated for legal rigor.",
     canonical: "https://legaladvisories.in/document-analysis",
   },
@@ -80,7 +80,7 @@ export const PAGE_SEO_MAP: Record<string, PageSEO> = {
     canonical: "https://legaladvisories.in/dashboard",
   },
   generator: {
-    title: "AI Contract & Agreement Generator – Legal Advisories",
+    title: "Contract & Agreement Generator – Legal Advisories",
     description: "Draft compliant NDAs, service contracts, vendor agreements, and commercial instruments in minutes.",
     canonical: "https://legaladvisories.in/generator",
   },
