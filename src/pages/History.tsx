@@ -54,12 +54,11 @@ export function History({ onResume }: HistoryProps) {
     return () => window.removeEventListener("history-updated", refreshHistory);
   }, []);
 
-  const availableTypes = ["All", ...Array.from(new Set(historyItems.map(i => i.type)))];
+  const availableTypes = ["All", "Archived", ...Array.from(new Set(historyItems.map(i => i.type)))];
 
   const filteredItems = historyItems.filter(item => 
-    (filterType === "All" || item.type === filterType) &&
-    (item.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
-     item.type.toLowerCase().includes(searchQuery.toLowerCase()))
+    (filterType==="Archived"?!!item.archived:!item.archived&&(filterType==="All"||item.type===filterType)) &&
+    [item.title,item.type,item.client,item.matter].some(t=>t?.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
   const getIcon = (iconName: string) => {

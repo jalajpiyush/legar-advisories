@@ -56,7 +56,7 @@ export function CitationInspectorDrawer({
             <div className="space-y-1 pr-4">
               <div className="flex items-center gap-2 text-[12px] font-mono text-neutral-500 dark:text-neutral-400">
                 <Scale className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                <span>Statutory Authority</span>
+                <span>Statutory reference</span>
               </div>
               <h2 className="text-lg font-serif font-bold text-neutral-900 dark:text-neutral-100 leading-snug">
                 {citation.section}
@@ -76,7 +76,7 @@ export function CitationInspectorDrawer({
 
           {/* Body Content */}
           <div className="flex-1 overflow-y-auto p-5 space-y-5 text-[14px]">
-            {/* Section Headnote */}
+            <p className="text-sm">This summary comes from the local reference library. Check the section and any amendments in <a className="underline" href="https://www.indiacode.nic.in/" target="_blank" rel="noopener noreferrer">India Code ↗</a>.</p>
             <div>
               <span className="text-[11px] font-semibold text-neutral-400 dark:text-neutral-500 tracking-wider uppercase block mb-1">
                 Headnote & Provision

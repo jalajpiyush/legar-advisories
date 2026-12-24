@@ -107,7 +107,7 @@ export function Create() {
 
           {/* Category Chips */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
-            {categories.map(category => (
+            {categories.slice(0, 6).map(category => (
               <button
                 key={category}
                 onClick={() => setSelectedCategory(category)}

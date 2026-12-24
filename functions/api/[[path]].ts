@@ -940,6 +940,59 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
     // ----- health / models / suggestions -----
     if (method === "GET" && path === "health") return json({ status: "ok" });
 
+    // ----- v1.0.0 zip frontend compatibility (Cloudflare backend) -----
+    // Zip ka server.ts invite-only + SQLite desk par hai jo Workers par nahi
+    // chalta; live site public hai, isliye session har login user ko allowed hai
+    // aur desk actions plan-usage par based halke jawab dete hain.
+    if (method === "GET" && path === "session") {
+      if (!user) return json({ allowed: false, error: "Unauthorized" }, 401);
+      return json({ allowed: true });
+    }
+    if (method === "GET" && path === "allowance") {
+      return json({ daily: 20, bonus: 0 });
+    }
+    if (method === "POST" && path === "admin") {
+      if (!user) return json({ error: "Unauthorized" }, 401);
+      if (body.action === "access") return json({ admin: isAdmin, setup: false });
+      return json({ error: "Admin kaam admin.legaladvisories.in se hota hai." }, 403);
+    }
+    if (method === "POST" && path === "desk") {
+      if (!user || !token) return json({ error: "Sign in again" }, 401);
+      const doc = (await fsGet(env, token, `users/${user.uid}`).catch(() => null)) || {};
+      const usage = usageOf(doc);
+      if (body.action === "balance") {
+        const plan = await resolvePlan(env, token, doc, settings);
+        const daily = plan.chatLimit < 0 ? 999 : plan.chatLimit;
+        const used = plan.key === "free" ? usage.chatUsedToday : usage.chatUsedMonth;
+        return json({ credits: Math.max(0, daily - used), earned: 0, daily,
+          limit: 0, mode: "live", style: "default", paused: !!doc.blocked });
+      }
+      if (body.action === "reward") return json({ ok: true, bonus: 0 });
+      if (body.action === "matterNotes") return json({ entries: [] });
+      if (body.action === "list") return json({ clients: [], workspaces: [] });
+      if (body.action === "inbox") return json({ items: [] });
+      if (body.action === "jobs") return json({ history: [], jobs: [] });
+      if (body.action === "myUsage") return json({ days: [] });
+      if (body.action === "members") return json({ members: [] });
+      return json({ error: "Ye workspace feature live backend par abhi uplabdh nahi hai." }, 501);
+    }
+    if (method === "POST" && path === "extract") {
+      if (!user) return json({ error: "Unauthorized" }, 401);
+      const form = await req.clone().formData().catch(() => null);
+      const file: any = form?.get("file");
+      if (!file || typeof file === "string") return json({ error: "Select a supported file." }, 400);
+      const name = String(file.name || "");
+      if (/\.(txt|md)$/i.test(name)) {
+        const text = await file.text();
+        if (!text.trim() || text.length > 80000) return json({ error: "Could not read this file." }, 422);
+        return json({ text });
+      }
+      return json({ error: "PDF/DOCX/photo ke liye document analysis wala upload use karein." }, 422);
+    }
+    if (method === "POST" && path === "studio/pdf") {
+      return json({ error: "Server PDF live backend par uplabdh nahi hai; browser export use karein." }, 501);
+    }
+
     if (method === "GET" && path === "models") {
       if (aiMissing(env)) { await rollbackUsage(); return err(AI_MISSING_MSG, 500); }
       return json({

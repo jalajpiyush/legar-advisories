@@ -1,0 +1,249 @@
+.threads {
+  font-size: 13px;
+  line-height: 1.45;
+  max-height: 46dvh;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #8886 transparent;
+  padding: 4px;
+}
+.threads button,
+.app-choices button,
+.desk-dialog button {
+  cursor: pointer;
+  transition: background 0.18s;
+}
+.thread-heading,
+.thread form div,
+.thread,
+.toolrow,
+.app-choices {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.thread-heading {
+  justify-content: space-between;
+  padding-left: 7px;
+  font-size: 14px;
+  position: sticky;
+  top: -4px;
+  background: var(--thread-bg, #f5f4ef);
+  z-index: 1;
+}
+.dark .threads {
+  --thread-bg: #20201f;
+}
+.la-chat-nav .thread-heading {
+  background: transparent;
+  position: static;
+}
+.threads summary {
+  padding: 9px 6px;
+  cursor: pointer;
+  opacity: 0.76;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.thread-name {
+  text-align: left;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread small {
+  display: block;
+  font-size: 11px;
+  opacity: 0.66;
+}
+.thread button,
+.thread-heading button {
+  padding: 8px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.thread .thread-name {
+  display: block;
+}
+.thread[aria-current="page"],
+.threads button:hover,
+.threads summary:hover {
+  background: #9992;
+  border-radius: 10px;
+}
+.thread form {
+  width: 100%;
+  padding: 5px 9px 9px;
+  display: grid;
+  gap: 6px;
+}
+.thread form input,
+.desk-dialog :is(input, textarea) {
+  background: #8881;
+  color: inherit;
+  border: 1px solid #8884;
+  border-radius: 9px;
+  padding: 8px;
+  width: 100%;
+  font-size: 14px;
+  display: block;
+  margin-top: 5px;
+}
+.thread form button {
+  background: #8882;
+  justify-content: center;
+}
+.thread form button[type="submit"] {
+  background: #f4f3ee;
+  color: #171717;
+}
+.thread form div {
+  gap: 4px;
+}
+.thread form div button {
+  font-size: 12px;
+  padding: 7px;
+}
+.desk-dialog {
+  margin: auto;
+  padding: clamp(18px, 4vw, 30px);
+  width: min(94vw, 560px);
+  max-height: 88dvh;
+  overflow-y: auto;
+  border: 1px solid #8884;
+  background: #fffefa;
+  color: #161615;
+  border-radius: 23px;
+  box-shadow: 0 20px 60px #0002;
+  font-size: 14px;
+}
+.dark .desk-dialog {
+  background: #191918;
+  color: #faf9f6;
+}
+.desk-dialog[open] {
+  animation: chat-rise 0.2s both;
+}
+.desk-dialog::backdrop {
+  background: #15140f77;
+  backdrop-filter: blur(5px);
+}
+.desk-dialog h2 {
+  font:
+    30px/1.2 Georgia,
+    serif;
+  letter-spacing: -1px;
+  margin: 0 34px 8px 0;
+}
+.desk-dialog p,
+.answer-sources p {
+  font-size: 13px;
+  line-height: 1.55;
+  opacity: 0.8;
+  margin: 7px 0 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.desk-dialog article {
+  border: 1px solid #8884;
+  border-radius: 16px;
+  padding: 16px;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.desk-dialog button,
+.app-choices button,
+.web-token {
+  padding: 9px 12px;
+  border: 1px solid #8884;
+  border-radius: 20px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  vertical-align: middle;
+}
+.desk-dialog button + button {
+  margin-left: 3px;
+}
+.desk-dialog button:hover,
+.app-choices button:hover {
+  border-color: currentColor;
+}
+.desk-dialog button:is(.primary, [aria-pressed="true"]) {
+  background: #121211;
+  color: white;
+}
+.dark .desk-dialog button:is(.primary, [aria-pressed="true"]) {
+  background: #f7f5ef;
+  color: black;
+}
+.desk-dialog .tool-close {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  padding: 7px;
+}
+.desk-dialog :is(label, .toolrow) {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 15px 0;
+  align-items: center;
+}
+.desk-dialog .toolrow :is(span, input) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.desk-dialog img {
+  width: 17px;
+  height: 17px;
+}
+.app-choices {
+  padding: 4px;
+  justify-content: space-between;
+}
+.app-choices button,
+.web-token {
+  font-size: 12px;
+  padding: 7px 9px;
+}
+.web-token {
+  align-self: flex-start;
+  margin: 0 0 7px;
+}
+.answer-sources {
+  font-size: 13px;
+  padding: 14px 16px;
+  border: 1px solid #8883;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.answer-sources > div {
+  margin-top: 10px;
+}
+.answer-sources a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 550;
+}
+.answer-sources iframe {
+  width: 100%;
+  height: 90px;
+  border: 0;
+}
+.chat-box .chat-pop {
+  max-height: 52dvh;
+  overflow-y: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .desk-dialog[open] {
+    animation: none;
+  }
+}

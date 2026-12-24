@@ -1,3 +1,8 @@
+import * as Nav from "lucide-react";
+import {Gift,Cable,MessageCircleMore as ChatsIcon,Workflow as FlowIcon,Library as DocsIcon,Ellipsis as MoreIcon} from 'lucide-react'
+import {deskCall} from './FeedbackButtons'
+import {ShieldCheck} from 'lucide-react'
+import {ConversationList} from "./ConversationList";
 import React, { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
@@ -35,8 +40,8 @@ import {
 import { CreateWorkspaceModal } from "./CreateWorkspaceModal";
 
 import {Mark} from "./AppMarks";
-import {Blocks, Search, Settings, LayoutGrid, Briefcase, CalendarDays, Scale, PenLine, CreditCard} from "lucide-react";
-export type PageId = "integrations" | "dashboard" | "billing" | "vault" | "vault-statements" | "vault-delta" | "vault-supply" | "workflows" | "cases" | "research" | "history" | "library" | "guidance" | "knowledge" | "help" | "create" | "generator" | "compliance" | "shared-threads" | "tips" | "options" | "document-analysis";
+import {Bell, SquarePen, GraduationCap, Blocks, Search, Settings, LayoutGrid, Briefcase, CalendarDays, Scale, PenLine, CreditCard} from "lucide-react";
+export type PageId = "tasker" | "workflowtemplates" | keyof typeof import("../pages/Practice").pages | "admin" | "desk" | "integrations" | "dashboard" | "billing" | "vault" | "vault-statements" | "vault-delta" | "vault-supply" | "workflows" | "cases" | "research" | "history" | "library" | "guidance" | "knowledge" | "help" | "create" | "generator" | "compliance" | "shared-threads" | "tips" | "options" | "document-analysis";
 
 interface SidebarProps {
   currentChatId?: string | null;
@@ -52,19 +57,61 @@ interface SidebarProps {
 }
 
 export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout, user, currentChatId, onChatSelect }: SidebarProps) {
+ const [admin,setAdmin]=useState(false)
+ useEffect(()=>{
+ let active=true
+ const refresh=()=>deskCall('access',{},'/api/admin').then(s=>{if(active)setAdmin(s.admin||s.setup)}).catch(()=>setAdmin(false))
+ if(user)refresh()
+ window.addEventListener('admin-access',refresh)
+ return ()=>{active=false;window.removeEventListener('admin-access',refresh)}
+ },[user?.uid])
   const [chatHistory, setChatHistory] = React.useState<HistoryItem[]>([]);
 
 
   const [chatSearchQuery, setChatSearchQuery] = React.useState("");
 
-  const filtered = chatHistory.filter(item=>item.title.toLowerCase().includes(chatSearchQuery.trim().toLowerCase()));
+  const [isWorkspaceOpen, setIsWorkspaceOpen] = React.useState(false);
+  const chat=true;
+  const sections:[PageId,string][][]=[
+    [["dashboard","New chat"],["skills","Skills"],["connections","Connections"]],
+    [["overview","Overview"],["calendar","Calendar"],["tasks","Task board"],["timesheet","Time tracking"],["intake","Client intake"],["clients","Clients"],["cases","Matters"],["compliance","Deadlines"]],
+    [["tasker","Tasker"],["workflows","Workflows"],["workflowtemplates","Templates"],["activity","Activity"]],
+    [["library","Documents"],["create","Templates"],["records","Records"],["partners","Partners"],["desk","Document desk"],["vault","Vault"],["knowledge","Knowledge bases"]]
+  ];
+  const icons:Partial<Record<PageId,typeof Folder>>={tasker:Nav.ListChecks,overview:LayoutGrid,calendar:CalendarDays,tasks:Nav.Columns3,timesheet:Nav.Timer,intake:Nav.Inbox,clients:Nav.Users,partners:Nav.Handshake,cases:Briefcase,compliance:Bell,workflows:FlowIcon,activity:Nav.Activity,library:Nav.Files,create:Nav.FilePlus2,records:Nav.Database,desk:Nav.BookOpen,vault:Nav.Lock,knowledge:DocsIcon}
+  const sectionFor=()=>Math.max(0,sections.findIndex(items=>items.some(([id])=>id===currentPage)));
+  const [section,selectSection]=useState(sectionFor);
+  useEffect(()=>selectSection(sectionFor()),[currentPage]);
+  const pinsKey=JSON.stringify([user?.uid,"rail-pins"]);
+  const [pins,pin]=useState<PageId[]>(()=>{try{return JSON.parse(localStorage.getItem(pinsKey)||"[]")}catch{return []}});
+
+  const [more,setMore]=useState(false)
+  const [tray,setTray]=useState<"alerts"|"search"|"skills"|null>(null);
+  const [deadlines,setDeadlines]=useState<{id:string;name:string;date:string}[]>([]);
+  const term=chatSearchQuery.trim().toLowerCase();
+  const [archive,showArchive]=useState(false);
+  const filtered=chatHistory.filter(item=>Boolean(item.archived)===archive&&(
+    [item.title,item.client,item.matter].some(x=>x?.toLowerCase().includes(term))||
+    item.messages?.some(m=>(m.displayText||m.content).toLowerCase().includes(term))));
+  const closeTray=()=>{setTray(null);setChatSearchQuery("")};
+  useEffect(()=>{setMore(false);closeTray();setIsWorkspaceOpen(false)},[currentPage,isOpen,currentChatId]);
+  useEffect(()=>{
+    if(!isOpen||!chat)return;
+    const escape=(event:KeyboardEvent)=>{
+      if(event.key!=="Escape"||document.querySelector("dialog[open]"))return;
+      if(more)setMore(false);else if(isWorkspaceOpen)setIsWorkspaceOpen(false);
+      else if(tray)closeTray();
+      else if(innerWidth<768)onToggle();
+    };
+    document.addEventListener("keydown",escape);
+    return ()=>document.removeEventListener("keydown",escape);
+  },[isOpen,chat,isWorkspaceOpen,tray,onToggle,more]);
   React.useEffect(() => {
     const loadHistory = () => setChatHistory(getHistory().filter(h => h.type === "Chat"));
     loadHistory();
     window.addEventListener("history-updated", loadHistory);
     return () => window.removeEventListener("history-updated", loadHistory);
   }, []);
-  const [isWorkspaceOpen, setIsWorkspaceOpen] = React.useState(false);
   const [isCreateWorkspaceModalOpen, setIsCreateWorkspaceModalOpen] = React.useState(false);
   const [workspaces, setWorkspaces] = React.useState<Workspace[]>(() => getWorkspaces(user?.displayName));
   const [activeWorkspace, setActiveWorkspaceState] = React.useState<Workspace>(() => getActiveWorkspace(user?.displayName, user?.email));
@@ -89,6 +136,25 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  useEffect(()=>{
+    if(!chat||!user)return;
+    const refresh=()=>{
+      try{
+        const rows=JSON.parse(localStorage.getItem(JSON.stringify([user.uid,activeWorkspace.id,"compliance"]))||"[]");
+        setDeadlines(rows.filter((t:{done:boolean})=>!t.done).sort((a:{date:string},b:{date:string})=>a.date.localeCompare(b.date)));
+      }catch{setDeadlines([])}
+    };
+    refresh();
+    window.addEventListener("storage",refresh);
+    return ()=>window.removeEventListener("storage",refresh);
+  },[chat,user,activeWorkspace.id,isOpen]);
+  const go=(page:PageId)=>{
+    setMore(false);closeTray();onPageChange(page);
+    if(innerWidth<768)onToggle();
+  };
+  const toggle=(name:typeof tray)=>{
+    setIsWorkspaceOpen(false);setChatSearchQuery("");setTray(tray===name?null:name);
+  };
   if (!isOpen) {
     return (
       <aside data-panel={currentPage} className="hidden md:flex w-[60px] bg-[#F9F9FA] dark:bg-neutral-950 flex-col items-center py-4 h-full text-gray-800 dark:text-neutral-200 border-r border-gray-200 dark:border-neutral-800/80 transition-all flex-shrink-0 z-40">
@@ -123,16 +189,30 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
         onClick={onToggle}
       />
       
-      <aside data-panel={currentPage} className={"chat-side fixed md:static inset-y-0 left-0 z-50 w-[260px] bg-[#F9F9FA] dark:bg-neutral-950 flex flex-col h-full text-gray-800 dark:text-neutral-200 border-r border-gray-200 dark:border-neutral-800/80 transition-all flex-shrink-0"}>
-        <div className="flex-1 overflow-y-auto min-h-0 p-4 custom-scrollbar">
+      <aside data-panel={currentPage} className={(chat?"dark la-chat-nav ":"")+"chat-side fixed md:static inset-y-0 left-0 z-50 w-[260px] bg-[#F9F9FA] dark:bg-neutral-950 flex flex-col h-full text-gray-800 dark:text-neutral-200 border-r border-gray-200 dark:border-neutral-800/80 transition-all flex-shrink-0"}>
+        {chat&&<nav className="chat-rail" aria-label="Workspace shortcuts">
+          {[ChatsIcon,LayoutGrid,FlowIcon,DocsIcon].map((Icon,i)=><button key={i} title={["Agent","Practice manager","Workflows","Library"][i]} aria-current={section===i?"page":undefined} onClick={()=>{setMore(false);closeTray();selectSection(i);if(!i)go("dashboard")}}><Icon/></button>)}
+          {sections.flat().filter(([id])=>pins.includes(id)).map(([id,name])=><button key={id} title={name} onClick={()=>go(id)}>{name.slice(0,2)}</button>)}
+          <button title="Credits and rewards" onClick={()=>{
+            if(currentPage!=="dashboard"){go("billing");return}
+            if(innerWidth<768)onToggle();
+            const options=document.querySelector<HTMLDetailsElement>(".conversation-tools");
+            if(options){options.open=true;const balance=options.querySelector<HTMLDetailsElement>(".balance");if(balance)balance.open=true;options.querySelector("summary")?.focus()}
+          }}><Gift color="#ffe57f"/></button>
+          <button title="More tools" aria-expanded={more} onClick={()=>{setMore(!more);closeTray();setIsWorkspaceOpen(false)}}><MoreIcon/></button>
+          <button title="Settings" onClick={()=>go("options")}><Settings/></button>
+        </nav>}
+        <div className="corner-scroll flex-1 overflow-y-auto min-h-0 p-4 custom-scrollbar">
         {/* Top Header */}
-        <div className="flex items-center justify-between mb-4">
+        <div className="corner-head flex items-center justify-between mb-4">
           <div className="relative" ref={workspaceRef}>
             <button 
-              onClick={() => setIsWorkspaceOpen(!isWorkspaceOpen)}
+              aria-label={"Switch workspace, "+activeWorkspace.name} aria-expanded={isWorkspaceOpen} title={activeWorkspace.name}
+              onClick={() => {closeTray();setIsWorkspaceOpen(!isWorkspaceOpen)}}
               className="flex items-center gap-2 hover:bg-gray-100 dark:bg-neutral-800 p-1.5 -ml-1.5 rounded-lg transition-colors group cursor-pointer"
             >
               <img width="30" height="30" alt="Legal Advisories" src="/favicon.svg?v=original" />
+              {chat?<span className="corner-brand">Legal Advisories</span>:(
               <div className="flex flex-col text-left min-w-0 max-w-[140px]">
                 <span className="text-[13.5px] font-bold text-[#0F172A] dark:text-neutral-100 tracking-tight whitespace-nowrap truncate leading-tight">
                   {activeWorkspace.name}
@@ -141,12 +221,13 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
                   {activeWorkspace.practiceArea || "Workspace"}
                 </span>
               </div>
+              )}
               <ChevronDown className="w-3.5 h-3.5 text-slate-400 stroke-[2.5] shrink-0" />
             </button>
             
             {/* Workspace Dropdown */}
             {isWorkspaceOpen && (
-              <div className="absolute top-full left-0 mt-1 w-64 bg-white dark:bg-neutral-900 border border-gray-100 dark:border-neutral-800 shadow-[0_8px_30px_rgb(0,0,0,0.12)] rounded-xl py-2 z-50 animate-in fade-in zoom-in-95 duration-100">
+              <div className="workspace-picker absolute top-full left-0 mt-1 w-64 bg-white dark:bg-neutral-900 border border-gray-100 dark:border-neutral-800 shadow-[0_8px_30px_rgb(0,0,0,0.12)] rounded-xl py-2 z-50 animate-in fade-in zoom-in-95 duration-100">
                 <div className="px-2 py-1.5 border-b border-gray-100 dark:border-neutral-800 mb-1">
                   <div className="text-[10.5px] text-gray-400 dark:text-neutral-500 font-semibold uppercase tracking-wider px-2 py-0.5">
                     Account
@@ -276,6 +357,10 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
             )}
           </div>
           
+          {chat?<div className="corner-icons">
+            <button title="Deadline notifications" aria-expanded={tray==="alerts"} onClick={()=>toggle("alerts")}><Bell size={17}/>{deadlines.length>0&&<i/>}</button>
+            <button title="Search conversations" aria-expanded={tray==="search"} onClick={()=>toggle("search")}><Search size={17}/></button>
+          </div>:(
           <button 
             onClick={onToggle}
             className="text-gray-400 dark:text-neutral-500 hover:text-gray-700 dark:text-neutral-300 transition-colors p-1 rounded-lg hover:bg-gray-100 dark:bg-neutral-800 cursor-pointer"
@@ -283,8 +368,18 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
           >
             <SidebarIcon className="w-[18px] h-[18px]" />
           </button>
+          )}
         </div>
 
+        {chat&&tray==="alerts"&&<section className="corner-tray">
+          <strong>Open deadlines</strong>
+          {deadlines.length===0?<p>No open deadlines.</p>:deadlines.slice(0,4).map(t=><button key={t.id} onClick={()=>go("compliance")}>{t.name}<small>{t.date}</small></button>)}
+          <button onClick={()=>go("compliance")}>Manage deadlines →</button>
+        </section>}
+        {chat&&tray==="search"&&<label className="find-chat"><Search size={15}/><input autoFocus type="search" placeholder="Search chats" aria-label="Search chats" value={chatSearchQuery} onChange={e=>setChatSearchQuery(e.target.value)} onKeyDown={e=>{
+          if(e.key==="Enter"&&filtered.length){onChatSelect?.(filtered[0].id);go("dashboard")}
+        }}/><button aria-label="Close search" onClick={closeTray}><X size={14}/></button></label>}
+        {section!==0?<nav className="section-links">{sections[section].map(([id,name])=><button key={id} aria-current={id===currentPage?"page":undefined} onClick={()=>{setMore(false);go(id)}}>{React.createElement(icons[id]||Folder,{size:15})}{name}</button>)}</nav>:<>
         {/* Primary New Chat Button */}
         <button 
           id="sidebar-new-chat-btn"
@@ -298,32 +393,31 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
           title="Start a new chat (⌘N)"
         >
           <div className="flex items-center gap-2.5">
-            <Plus className="w-[18px] h-[18px] shrink-0" />
-            <span>New Chat</span>
+            <SquarePen size={17}/>
+            <span>New chat</span>
           </div>
-          <span className="text-[11px] font-mono opacity-70 bg-white/15 dark:bg-black/15 px-1.5 py-0.5 rounded">⌘N</span>
         </button>
-
-        {/* Templates Button */}
-        <button 
-          id="sidebar-templates-btn"
-          onClick={() => { onPageChange("create"); if (window.innerWidth < 768) onToggle(); }}
-          className="w-full flex items-center justify-between bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 shadow-sm hover:border-gray-300 dark:hover:border-neutral-700 hover:shadow-sm transition-all rounded-xl px-3 py-2 text-[13px] font-medium text-gray-700 dark:text-neutral-300 mb-5 cursor-pointer"
-        >
-          <div className="flex items-center gap-2">
-            <Wand2 className="w-4 h-4 text-gray-400 dark:text-neutral-500" />
-            <span>Templates</span>
-          </div>
-          <span className="text-gray-400 dark:text-neutral-500 font-serif font-normal italic text-xs">⌘K</span>
+        <button id="sidebar-templates-btn" aria-current={currentPage==="skills"?"page":undefined} onClick={()=>go("skills")}>
+          <GraduationCap size={18}/>{chat?"Skills":"Templates"}{chat&&<ChevronDown size={13}/>}
         </button>
-
+        {chat&&<button className="connector-link" aria-current={currentPage==="connections"?"page":undefined} onClick={()=>go("connections")}><Cable size={16}/>Connectors</button>}
+        <button className="connector-link" onClick={()=>go("tasker")}><Nav.ListChecks size={16}/>Tasker</button>
+        <div className={chat?"corner-recents":"contents"}>
+          <ConversationList items={filtered} current={currentChatId} archive={archive} toggle={()=>showArchive(!archive)}
+            open={id=>{onChatSelect?.(id);if(!id)window.dispatchEvent(new Event("start-new-chat"));go("dashboard")}}/>
+        </div>
+        </>}
+        {(!chat||more)&&<div className={chat?"rail-menu":"contents"}>
+        {chat&&<button onClick={()=>setMore(false)}><X size={16}/>Close menu</button>}
         <button className="app-shortcut" onClick={()=>{
           if(currentPage==="dashboard")window.dispatchEvent(new Event("chat-apps"));
           else window.dispatchEvent(new CustomEvent("navigate",{detail:{page:"integrations",draft:{title:"",content:""}}}));
           if(window.innerWidth<768)onToggle();
         }}><Blocks size={17}/>Apps<span>{[0,2,4].map(i=><Mark key={i} id={i}/>)}</span></button>
+        {chat&&<button onClick={()=>go("connections")}><Folder size={17}/>Connected accounts</button>}
+        <details className="pins"><summary>Pin shortcuts</summary>{sections.flat().map(([id,name])=><label key={id}><input type="checkbox" checked={pins.includes(id)} onChange={()=>{const next=pins.includes(id)?pins.filter(x=>x!==id):[...pins,id];pin(next);localStorage.setItem(pinsKey,JSON.stringify(next))}}/>{name}</label>)}</details>
         {/* Navigation */}
-        <details key={currentPage} open={currentPage!=="dashboard"}><summary className="cursor-pointer text-sm p-2"><LayoutGrid size={17}/>Workspace tools<ChevronDown size={14}/></summary><nav className="space-y-1">
+        <details key={currentPage} open={chat?more:true}><summary className="cursor-pointer text-sm p-2"><LayoutGrid size={17}/>Workspace tools<ChevronDown size={14}/></summary><nav className="space-y-1">
           <button 
             onClick={() => { onPageChange("dashboard"); if (window.innerWidth < 768) onToggle(); }}
             className={cn(
@@ -433,78 +527,20 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
             <Clock className={cn("w-[18px] h-[18px]", currentPage === "history" ? "text-gray-900 dark:text-neutral-100" : "text-gray-500 dark:text-neutral-400")} />
             History
           </button>
-          {([["cases","Cases",Briefcase],["research","Legal research",Scale],["generator","Document generator",PenLine],["compliance","Compliance",CalendarDays],["billing","Billing",CreditCard]] as const).map(([id,label,Icon])=>
+          {admin&&<button className="flex w-full items-center gap-2 px-3 py-2 text-sm rounded-lg hover:bg-black/5" onClick={()=>{onPageChange("admin");if(window.innerWidth<768)onToggle()}}><ShieldCheck size={18}/>Administration</button>}
+          {([["desk" ,"Document desk",Folder],["cases","Cases",Briefcase],["research","Legal research",Scale],["generator","Document generator",PenLine],["compliance","Court deadlines",CalendarDays],["billing","Billing",CreditCard]] as const).map(([id,label,Icon])=>
             <button key={id} aria-current={currentPage===id?"page":undefined} className="flex w-full items-center gap-2 px-3 py-2 text-sm rounded-lg hover:bg-black/5" onClick={()=>{onPageChange(id);if(window.innerWidth<768)onToggle()}}><Icon size={18}/>{label}</button>)}
         </nav></details>
+        {chat&&<><button onClick={()=>go("help")}><Settings size={16}/>Help</button>
+        <button onClick={()=>{setMore(false);window.dispatchEvent(new Event("command-menu"));if(innerWidth<768)onToggle()}}><Search size={16}/>Search workspace</button>
+        <button onClick={onToggle}><SidebarIcon size={16}/>Close sidebar</button></>}
+        </div>}
 
-        {/* Recent Chats */}
-        {chatHistory.length===0 && <div className="empty-history"><strong>Recent chats</strong><p>New conversations will appear here.</p></div>}
-        {chatHistory.length > 0 && (
-          <div className="mt-5 pt-4 border-t border-gray-200 dark:border-neutral-800/60">
-            <div className="flex items-center justify-between px-2 mb-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-neutral-500">
-                Recent Chats
-              </span>
-              <button
-                id="sidebar-recent-new-chat-btn"
-                onClick={() => {
-                  onPageChange("dashboard");
-                  if (onChatSelect) onChatSelect(null);
-                  window.dispatchEvent(new CustomEvent('start-new-chat'));
-                  if (window.innerWidth < 768) onToggle();
-                }}
-                className="p-1 text-gray-400 hover:text-gray-700 dark:text-neutral-500 dark:hover:text-neutral-300 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded transition-colors cursor-pointer"
-                title="New Chat"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <label className="find-chat"><Search size={15}/><input type="search" placeholder="Search chats" aria-label="Search chats" value={chatSearchQuery} onChange={e=>setChatSearchQuery(e.target.value)}/></label>
-            {!filtered.length && <p className="p-2 text-xs">No matching chats</p>}
-            <div className="space-y-0.5 max-h-72 overflow-y-auto custom-scrollbar pr-1">
-              {filtered.slice(0,chatSearchQuery?50:10).map((chat) => (
-                <div
-                  key={chat.id}
-                  tabIndex={0}
-                  onKeyDown={e=>{if(e.target===e.currentTarget && e.key==="Enter")e.currentTarget.click()}}
-                  className={cn(
-                    "group relative flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer",
-                    currentChatId === chat.id && currentPage === "dashboard"
-                      ? "bg-white dark:bg-neutral-900 text-gray-900 dark:text-neutral-100 shadow-sm border border-gray-100 dark:border-neutral-800 font-semibold"
-                      : "text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:hover:bg-neutral-800/50 hover:text-gray-900 dark:hover:text-neutral-200"
-                  )}
-                  onClick={() => {
-                    if (onChatSelect) onChatSelect(chat.id);
-                    onPageChange("dashboard");
-                    if (window.innerWidth < 768) onToggle();
-                  }}
-                >
-                  <div className="flex items-center gap-2 truncate pr-2">
-                    <MessageSquare className="w-3.5 h-3.5 shrink-0 text-gray-400 group-hover:text-gray-600 dark:group-hover:text-neutral-300" />
-                    <span className="truncate">{chat.title}</span>
-                  </div>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      deleteHistoryItem(chat.id);
-                      if (currentChatId === chat.id && onChatSelect) {
-                        onChatSelect(null);
-                        window.dispatchEvent(new CustomEvent('start-new-chat'));
-                      }
-                    }}
-                    className="opacity-0 group-hover:opacity-100 p-1 text-gray-400 hover:text-red-600 dark:hover:text-red-400 rounded transition-opacity shrink-0 cursor-pointer"
-                    title="Delete Chat"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
 
-      <div className="mt-auto p-4 space-y-1 border-t border-gray-200 dark:border-neutral-800/60">
+      {chat&&<footer className="rail-footer"><button title="Account settings" onClick={()=>go("options")}>{(user?.displayName||user?.email||"LA").slice(0,2).toUpperCase()}</button><button onClick={()=>section?go("dashboard"):document.getElementById("sidebar-new-chat-btn")?.click()}><SquarePen size={15}/>{section?"Ask AI":"New chat"}</button></footer>}
+      {!chat&&<div className="mt-auto p-4 space-y-1 border-t border-gray-200 dark:border-neutral-800/60">
+        {chat&&<button className="corner-collapse" title="Collapse Sidebar" onClick={onToggle}><SidebarIcon size={16}/>Close sidebar</button>}
         <button 
           onClick={()=>{onPageChange("options");if(window.innerWidth<768)onToggle()}} className="flex items-center gap-2 text-sm px-3 py-2 w-full"><Settings size={17}/>Settings</button>
         <button
@@ -524,7 +560,7 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
           <button onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: 'disclaimer' }))} className="text-[11px] text-gray-400 dark:text-neutral-500 hover:text-gray-700 dark:text-neutral-300 transition-colors">Disclaimer</button>
           <a href="/contact" className="text-[11px] text-gray-400 dark:text-neutral-500 hover:text-gray-700 dark:text-neutral-300 transition-colors">Contact</a>
         </div>
-      </div>
+      </div>}
     </aside>
 
     <CreateWorkspaceModal 

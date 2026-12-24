@@ -32,7 +32,7 @@ export function ExportMenu({ title, content, className, align = 'right', buttonV
       setIsExporting(true);
       switch (type) {
         case 'pdf':
-          await exportToPDF(title, content);
+          if(confirm("Render this document on the workspace server?"))await exportToPDF(title, content);
           break;
         case 'docx':
           await exportToWord(title, content);
@@ -52,7 +52,7 @@ export function ExportMenu({ title, content, className, align = 'right', buttonV
           break;
       }
     } catch (err) {
-      console.error(`Error exporting to ${type}:`, err);
+      alert("Export failed. Open Studio and choose Print locally to save a PDF.");
     } finally {
       setIsExporting(false);
       if (type !== 'copy') setIsOpen(false);

@@ -42,7 +42,7 @@ const quick = [
   ["Security", "/#security", ShieldCheck],
   ["FAQ", "/#questions", CircleHelp],
   ["Blog", "/blog", BookOpen],
-  ["Earn", "/affiliate-program", CircleDollarSign],
+  ["Pricing", "/#pricing", CircleDollarSign],
 ] as const;
 function links(items: string[][]) {
   return items.map(([label, url]) => (

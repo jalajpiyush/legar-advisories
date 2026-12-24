@@ -7,14 +7,6 @@ import {
 import { User as FirebaseUser, db } from '../lib/auth';
 import { doc, getDoc, collection, query, where, orderBy, limit, getDocs } from 'firebase/firestore';
 import { motion } from "motion/react";
-import { Billing } from "./Billing";
-
-// Purane fake defaults: agar ye exact value pehle save ho chuki hai to use
-// asli data nahi maante — khaali dikhao taaki user apna sahi detail bhare.
-const savedOrEmpty = (key: string, fake: string) => {
-  const v = localStorage.getItem(key);
-  return v && v !== fake ? v : "";
-};
 
 const optionTabs = [
   { id: "legal", label: "Practice & Jurisdiction", icon: Scale },
@@ -35,6 +27,7 @@ const CheckIcon = () => (
 );
 
 export function Options({ user, onUpdate }: OptionsProps) {
+  const [filterSettings,filter]=useState("");
   const [activeTab, setActiveTab] = useState(() => {
     return localStorage.getItem("legal_advisories_settings_tab") || "appearance";
   });
@@ -46,7 +39,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
         try {
           try {
             const token = await user.getIdToken();
-            const res = await fetch("/api/user/plan-status", { headers: { Authorization: `Bearer ${token}` } });
+            const res = await fetch("/api/user/profile", { headers: { Authorization: `Bearer ${token}` } });
             if (res.ok) {
               const data = await res.json();
               
@@ -56,18 +49,11 @@ export function Options({ user, onUpdate }: OptionsProps) {
                 savedDocs = docsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
               } catch(e) {}
               
-              const isFree = !data.plan || data.plan === 'free' || data.plan === 'Free';
               setDashboardData({
-                plan: isFree ? 'Free' : data.plan,
-                usage: {
-                  chat: isFree ? (data.usage?.chatUsedToday ?? data.usage?.chat ?? 0) : (data.usage?.chatUsedMonth ?? data.usage?.chat ?? 0),
-                  doc: isFree ? (data.usage?.documentUsedToday ?? data.usage?.doc ?? 0) : (data.usage?.documentUsedMonth ?? data.usage?.doc ?? 0),
-                },
-                limits: {
-                  chat: data.limits?.chatLimit ?? data.limits?.chat ?? -1,
-                  doc: data.limits?.docLimit ?? data.limits?.doc ?? -1,
-                },
-                billingHistory: Array.isArray(data.history) ? data.history.slice(0, 5) : [],
+                plan: data.plan,
+                usage: data.usage,
+                limits: data.limits,
+                billingHistory: data.history ? data.history.slice(0, 5) : [],
                 savedDocs
               });
             } else {
@@ -93,7 +79,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
     if (saved === "Light") return "Light";
     if (saved === "Dark") return "Dark";
     if (saved === "System" || saved === "System Default") return "System";
-    return "Light";
+    return "Dark";
   });
   
   const applyTheme = (newTheme: "System" | "Light" | "Dark") => {
@@ -194,24 +180,24 @@ export function Options({ user, onUpdate }: OptionsProps) {
     localStorage.getItem("legal_advisories_citation_style") || "scc"
   );
   const [barCouncil, setBarCouncil] = useState(() => 
-    localStorage.getItem("legal_advisories_bar_council") || ""
+    localStorage.getItem("legal_advisories_bar_council") || "Bar Council of Delhi"
   );
   const [bciEnrollment, setBciEnrollment] = useState(() => 
-    savedOrEmpty("legal_advisories_bci_enrollment", "D/1482/2018")
+    localStorage.getItem("legal_advisories_bci_enrollment") || "D/1482/2018"
   );
   const [advocateTitle, setAdvocateTitle] = useState(() => 
-    localStorage.getItem("legal_advisories_advocate_title") || ""
+    localStorage.getItem("legal_advisories_advocate_title") || "Advocate-on-Record"
   );
 
   // Letterhead & Watermarking Settings
   const [chamberName, setChamberName] = useState(() => 
-    savedOrEmpty("legal_advisories_chamber_name", "M. K. Sharma & Associates")
+    localStorage.getItem("legal_advisories_chamber_name") || "M. K. Sharma & Associates"
   );
   const [chamberAddress, setChamberAddress] = useState(() => 
-    savedOrEmpty("legal_advisories_chamber_address", "Chamber No. 412, Lawyers' Chambers Block, High Court of Delhi, New Delhi - 110003")
+    localStorage.getItem("legal_advisories_chamber_address") || "Chamber No. 412, Lawyers' Chambers Block, High Court of Delhi, New Delhi - 110003"
   );
   const [chamberContact, setChamberContact] = useState(() => 
-    savedOrEmpty("legal_advisories_chamber_contact", "+91 98110 24890 · chambers@delhibar.org")
+    localStorage.getItem("legal_advisories_chamber_contact") || "+91 98110 24890 · chambers@delhibar.org"
   );
   const [watermarkText, setWatermarkText] = useState(() => 
     localStorage.getItem("legal_advisories_watermark") || "CONFIDENTIAL · ATTORNEY-CLIENT PRIVILEGED"
@@ -231,17 +217,13 @@ export function Options({ user, onUpdate }: OptionsProps) {
     localStorage.getItem("legal_advisories_reasoning_depth") || "deep"
   );
   const [legalSavedToast, setLegalSavedToast] = useState(false);
-  const [notifyEmail, setNotifyEmail] = useState(() => localStorage.getItem("legal_advisories_notify_email") !== "false");
-  const [notifyPush, setNotifyPush] = useState(() => localStorage.getItem("legal_advisories_notify_push") === "true");
-  const [notifyMarketing, setNotifyMarketing] = useState(() => localStorage.getItem("legal_advisories_notify_marketing") === "true");
-  const [dataSharing, setDataSharing] = useState(() => localStorage.getItem("legal_advisories_data_sharing") === "true");
-  const [privacyNotice, setPrivacyNotice] = useState("");
-  const saveToggle = (key: string, value: boolean, setter: (v: boolean) => void) => {
-    setter(value);
-    localStorage.setItem(key, String(value));
-    void import("../lib/cloudStore").then(m => m.pushSettingsToCloud());
-  };
 
+  const initialPreferences=React.useRef("")
+  const preferences=JSON.stringify([jurisdiction,criminalRegime,citationStyle,barCouncil,bciEnrollment,advocateTitle,chamberName,chamberAddress,chamberContact,watermarkText,strictStatutoryCheck,piiRedaction,courtFeeEstimator,reasoningDepth])
+  useEffect(()=>{
+    if(initialPreferences.current && preferences!==initialPreferences.current) saveLegalSettings()
+    initialPreferences.current=preferences
+  },[preferences])
   const saveLegalSettings = () => {
     localStorage.setItem("legal_advisories_jurisdiction", jurisdiction);
     localStorage.setItem("legal_advisories_criminal_regime", criminalRegime);
@@ -257,7 +239,6 @@ export function Options({ user, onUpdate }: OptionsProps) {
     localStorage.setItem("legal_advisories_pii_redaction", String(piiRedaction));
     localStorage.setItem("legal_advisories_court_fee_estimator", String(courtFeeEstimator));
     localStorage.setItem("legal_advisories_reasoning_depth", reasoningDepth);
-    void import("../lib/cloudStore").then(m=>m.pushSettingsToCloud());
     setLegalSavedToast(true);
     setTimeout(() => setLegalSavedToast(false), 2500);
   };
@@ -277,15 +258,20 @@ export function Options({ user, onUpdate }: OptionsProps) {
           
           {/* Sidebar Tabs */}
           <div className="w-full md:w-60 shrink-0 space-y-1.5">
-            {optionTabs.map(tab => {
+            <input type="search" placeholder="Search settings" aria-label="Search settings" className="w-full mb-3 rounded-xl border border-neutral-500/30 p-3" value={filterSettings} onChange={e=>filter(e.target.value)}/>
+            {optionTabs.filter(tab=>(tab.label+" "+tab.id).toLowerCase().includes(filterSettings.trim().toLowerCase())).map(tab => {
               const Icon = tab.icon;
               const isSelected = activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
                   onClick={() => {
-                    setActiveTab(tab.id);
-                    localStorage.setItem("legal_advisories_settings_tab", tab.id);
+                    if (tab.id === 'plan') {
+                      window.dispatchEvent(new CustomEvent('navigate', { detail: 'billing' }));
+                    } else {
+                      setActiveTab(tab.id);
+                      localStorage.setItem("legal_advisories_settings_tab", tab.id);
+                    }
                   }}
                   className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium transition-all text-left ${
                     isSelected
@@ -448,7 +434,6 @@ export function Options({ user, onUpdate }: OptionsProps) {
                       onChange={(e) => setBarCouncil(e.target.value)}
                       className="w-full bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-lg px-3 py-2 text-[13px] text-gray-900 dark:text-neutral-100 focus:outline-none focus:border-blue-600"
                     >
-                      <option value="">Select Bar Council</option>
                       <option value="Bar Council of Delhi">Bar Council of Delhi (BCD)</option>
                       <option value="Bar Council of Maharashtra & Goa">Bar Council of Maharashtra & Goa</option>
                       <option value="Bar Council of Karnataka">Bar Council of Karnataka</option>
@@ -482,7 +467,6 @@ export function Options({ user, onUpdate }: OptionsProps) {
                       onChange={(e) => setAdvocateTitle(e.target.value)}
                       className="w-full bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-lg px-3 py-2 text-[13px] text-gray-900 dark:text-neutral-100 focus:outline-none focus:border-blue-600"
                     >
-                      <option value="">Select designation</option>
                       <option value="Advocate-on-Record">Advocate-on-Record (AOR), Supreme Court</option>
                       <option value="Senior Advocate">Senior Advocate</option>
                       <option value="Advocate & Legal Consultant">Advocate & Legal Consultant</option>
@@ -993,13 +977,6 @@ export function Options({ user, onUpdate }: OptionsProps) {
                   </div>
               </div>
             )}
-            {activeTab === "plan" && (
-              <div className="space-y-6">
-                <h2 className="text-lg font-semibold text-gray-900 dark:text-neutral-100 border-b border-gray-100 dark:border-neutral-800 pb-4">Chambers Tier &amp; Usage</h2>
-                <Billing embedded />
-              </div>
-            )}
-
                         {activeTab === "overview" && (
               <div className="space-y-6">
                 <h2 className="text-lg font-semibold text-gray-900 dark:text-neutral-100 border-b border-gray-100 dark:border-neutral-800 pb-4">Account Dashboard</h2>
@@ -1009,7 +986,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
                     <div className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-xl p-5 shadow-sm">
                       <h3 className="text-sm font-semibold text-gray-900 dark:text-neutral-100 mb-4">Current Plan</h3>
                       <div className="text-3xl font-bold text-blue-600 dark:text-blue-400 mb-2">{dashboardData.plan}</div>
-                      <button onClick={() => { setActiveTab('plan'); localStorage.setItem("legal_advisories_settings_tab", "plan"); }} className="text-sm text-blue-600 dark:text-blue-400 hover:underline">Manage Subscription</button>
+                      <button onClick={() => setActiveTab('plan')} className="text-sm text-blue-600 dark:text-blue-400 hover:underline">Manage Subscription</button>
                     </div>
 
                     <div className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-xl p-5 shadow-sm">
@@ -1021,22 +998,22 @@ export function Options({ user, onUpdate }: OptionsProps) {
                           <div className="flex justify-between text-sm mb-1">
                             <span className="text-gray-600 dark:text-neutral-400">AI Chats</span>
                             <span className="font-medium text-gray-900 dark:text-neutral-100">
-                              {dashboardData.usage?.chat || 0} / {!dashboardData.limits?.chat || dashboardData.limits.chat === -1 ? 'Unlimited' : dashboardData.limits.chat}
+                              {dashboardData.usage?.chat || 0} / {dashboardData.limits.chat === -1 ? 'Unlimited' : dashboardData.limits.chat}
                             </span>
                           </div>
                           <div className="w-full bg-gray-100 dark:bg-neutral-800 rounded-full h-2">
-                            <div className="bg-blue-600 h-2 rounded-full" style={{ width: !dashboardData.limits?.chat || dashboardData.limits.chat === -1 ? '100%' : `${dashboardData.limits?.chat > 0 ? Math.min(((dashboardData.usage?.chat || 0) / dashboardData.limits.chat) * 100, 100) : 0}%` }}></div>
+                            <div className="bg-blue-600 h-2 rounded-full" style={{ width: dashboardData.limits.chat === -1 ? '100%' : `${Math.min(((dashboardData.usage?.chat || 0) / dashboardData.limits.chat) * 100, 100)}%` }}></div>
                           </div>
                         </div>
                         <div>
                           <div className="flex justify-between text-sm mb-1">
                             <span className="text-gray-600 dark:text-neutral-400">Document Analyses</span>
                             <span className="font-medium text-gray-900 dark:text-neutral-100">
-                              {dashboardData.usage?.doc || 0} / {!dashboardData.limits?.doc || dashboardData.limits.doc === -1 ? 'Unlimited' : dashboardData.limits.doc}
+                              {dashboardData.usage?.doc || 0} / {dashboardData.limits.doc === -1 ? 'Unlimited' : dashboardData.limits.doc}
                             </span>
                           </div>
                           <div className="w-full bg-gray-100 dark:bg-neutral-800 rounded-full h-2">
-                            <div className="bg-blue-600 h-2 rounded-full" style={{ width: !dashboardData.limits?.doc || dashboardData.limits.doc === -1 ? '100%' : `${dashboardData.limits?.doc > 0 ? Math.min(((dashboardData.usage?.doc || 0) / dashboardData.limits.doc) * 100, 100) : 0}%` }}></div>
+                            <div className="bg-blue-600 h-2 rounded-full" style={{ width: dashboardData.limits.doc === -1 ? '100%' : `${Math.min(((dashboardData.usage?.doc || 0) / dashboardData.limits.doc) * 100, 100)}%` }}></div>
                           </div>
                         </div>
                       </div>
@@ -1120,21 +1097,17 @@ export function Options({ user, onUpdate }: OptionsProps) {
                 
                 <div className="flex items-center gap-6">
                   <div className="w-20 h-20 rounded-full bg-gray-100 dark:bg-neutral-800 flex items-center justify-center text-gray-400 dark:text-neutral-500 text-2xl font-medium overflow-hidden">
-                    {user?.photoURL ? (
-                      <img
-                        src={user.photoURL}
-                        alt="Profile"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span aria-hidden="true">{((firstName || user?.email || "L").trim()[0] || "L").toUpperCase()}{((lastName || "").trim()[0] || "").toUpperCase()}</span>
-                    )}
+                    <img 
+                      src={user?.photoURL || 'https://upload.wikimedia.org/wikipedia/commons/b/b3/Paul_Graham_%28cropped%29.jpg'} 
+                      alt="Profile" 
+                      className="w-full h-full object-cover"
+                    />
                   </div>
                   <div>
-                    <button onClick={() => setSaveMessage({ type: 'error', text: 'Avatar yahan se badalna abhi available nahi hai. Google account ki photo apne aap dikhti hai.' })} className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 text-gray-800 dark:text-neutral-200 px-4 py-2 rounded-lg text-[13px] font-semibold hover:bg-gray-50 dark:bg-neutral-800 transition-colors shadow-sm mb-2">
+                    <button className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 text-gray-800 dark:text-neutral-200 px-4 py-2 rounded-lg text-[13px] font-semibold hover:bg-gray-50 dark:bg-neutral-800 transition-colors shadow-sm mb-2">
                       Change Avatar
                     </button>
-                    <p className="text-[12px] text-gray-500 dark:text-neutral-400">Photo na ho to naam ke initials dikhte hain.</p>
+                    <p className="text-[12px] text-gray-500 dark:text-neutral-400">JPG, GIF or PNG. 1MB max.</p>
                   </div>
                 </div>
 
@@ -1149,8 +1122,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
                   </div>
                   <div className="space-y-2 sm:col-span-2">
                     <label className="text-[13px] font-medium text-gray-700 dark:text-neutral-300">Email Address</label>
-                    <input type="email" value={email} readOnly aria-readonly="true" title="Email yahan se nahi badalta" className="w-full px-3 py-2 border border-gray-200 dark:border-neutral-800 rounded-lg text-[14px] outline-none bg-gray-50 dark:bg-neutral-900 text-gray-500 dark:text-neutral-400 cursor-not-allowed" />
-                    <p className="text-[12px] text-gray-500 dark:text-neutral-400">Login email yahan se nahi badalta. Badalna ho to support se sampark karein.</p>
+                    <input type="email" value={email} onChange={e => setEmail(e.target.value)} className="w-full px-3 py-2 border border-gray-200 dark:border-neutral-800 rounded-lg text-[14px] outline-none focus:border-blue-500 transition-colors" />
                   </div>
                 </div>
 
@@ -1189,7 +1161,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
                       <p className="text-[13px] text-gray-500 dark:text-neutral-400">Receive daily summaries and important alerts via email.</p>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer">
-                      <input type="checkbox" className="sr-only peer" checked={notifyEmail} onChange={e => saveToggle("legal_advisories_notify_email", e.target.checked, setNotifyEmail)} />
+                      <input type="checkbox" className="sr-only peer" defaultChecked />
                       <div className="w-11 h-6 bg-gray-200 dark:bg-neutral-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:bg-neutral-900 after:border-gray-300 dark:border-neutral-700 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
                     </label>
                   </div>
@@ -1199,7 +1171,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
                       <p className="text-[13px] text-gray-500 dark:text-neutral-400">Get real-time alerts in your browser.</p>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer">
-                      <input type="checkbox" className="sr-only peer" checked={notifyPush} onChange={e => saveToggle("legal_advisories_notify_push", e.target.checked, setNotifyPush)} />
+                      <input type="checkbox" className="sr-only peer" />
                       <div className="w-11 h-6 bg-gray-200 dark:bg-neutral-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:bg-neutral-900 after:border-gray-300 dark:border-neutral-700 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
                     </label>
                   </div>
@@ -1209,7 +1181,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
                       <p className="text-[13px] text-gray-500 dark:text-neutral-400">Receive offers, product updates, and news.</p>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer">
-                      <input type="checkbox" className="sr-only peer" checked={notifyMarketing} onChange={e => saveToggle("legal_advisories_notify_marketing", e.target.checked, setNotifyMarketing)} />
+                      <input type="checkbox" className="sr-only peer" />
                       <div className="w-11 h-6 bg-gray-200 dark:bg-neutral-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:bg-neutral-900 after:border-gray-300 dark:border-neutral-700 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
                     </label>
                   </div>
@@ -1227,7 +1199,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
                       <p className="text-[13px] text-gray-500 dark:text-neutral-400">Allow anonymous data collection to improve the product.</p>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer">
-                      <input type="checkbox" className="sr-only peer" checked={dataSharing} onChange={e => saveToggle("legal_advisories_data_sharing", e.target.checked, setDataSharing)} />
+                      <input type="checkbox" className="sr-only peer" />
                       <div className="w-11 h-6 bg-gray-200 dark:bg-neutral-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white dark:bg-neutral-900 after:border-gray-300 dark:border-neutral-700 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
                     </label>
                   </div>
@@ -1236,17 +1208,16 @@ export function Options({ user, onUpdate }: OptionsProps) {
                       <h3 className="text-[14px] font-medium text-gray-900 dark:text-neutral-100">Two-Factor Authentication (2FA)</h3>
                       <p className="text-[13px] text-gray-500 dark:text-neutral-400">Add an extra layer of security to your account.</p>
                     </div>
-                    <button onClick={() => setPrivacyNotice("2FA abhi available nahi hai. Apne Google/email account par strong password aur wahan ka 2FA on rakhein.")} className="px-4 py-2 bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 text-gray-700 dark:text-neutral-300 text-[13px] font-medium rounded-lg hover:bg-gray-50 dark:bg-neutral-800 transition-colors">
+                    <button className="px-4 py-2 bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 text-gray-700 dark:text-neutral-300 text-[13px] font-medium rounded-lg hover:bg-gray-50 dark:bg-neutral-800 transition-colors">
                       Enable 2FA
                     </button>
                   </div>
                   <div className="py-3">
                     <h3 className="text-[14px] font-medium text-red-600 mb-1">Danger Zone</h3>
                     <p className="text-[13px] text-gray-500 dark:text-neutral-400 mb-3">Permanently delete your account and all data.</p>
-                    <button onClick={() => setPrivacyNotice("Account delete karne ke liye support se sampark karein: legaladvisoriesofficial@gmail.com — pehchan verify karke hum account aur data delete karenge.")} className="px-4 py-2 bg-red-50 text-red-600 border border-red-100 text-[13px] font-medium rounded-lg hover:bg-red-100 transition-colors">
+                    <button className="px-4 py-2 bg-red-50 text-red-600 border border-red-100 text-[13px] font-medium rounded-lg hover:bg-red-100 transition-colors">
                       Delete Account
                     </button>
-                    {privacyNotice && <p role="status" className="text-[13px] text-gray-600 dark:text-neutral-300 mt-3">{privacyNotice}</p>}
                   </div>
                 </div>
               </div>

@@ -44,3 +44,12 @@ main[data-workspace] .desk{max-width:1020px;width:100%;margin:0 auto;padding:cla
  .desk-item span{flex-basis:80%}
 }
 @media(prefers-reduced-motion:reduce){main[data-workspace] *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+.documents textarea,.documents select,.documents input[type=file]{display:block;width:100%;margin:9px 0;background:var(--surface);color:var(--ink);padding:12px;border:1px solid var(--border);border-radius:12px;font:inherit;font-size:14px}
+.documents textarea{min-height:210px;resize:vertical;line-height:1.65}
+.documents select{width:auto}
+.documents summary{cursor:pointer;padding:8px 0}
+.documents ins{background:#c6f5dd;color:#124032}
+.documents del{background:#ffd6d3;color:#6c1b18}
+.documents button:disabled{opacity:.5;cursor:default}
+.documents :is(code,summary,p,h2,.desk-item){overflow-wrap:anywhere}
+@media(max-width:520px){.documents nav.desk-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.documents nav button{justify-content:center}}

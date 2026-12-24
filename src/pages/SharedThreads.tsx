@@ -5,7 +5,7 @@ import {reviewDraft} from "../components/ChatApps";
 export function SharedThreads(){
   const [filter,setFilter]=useState("");
   const [selected,pick]=useState("");
-  const chats=getHistory().filter(t=>t.type==="Chat"&&t.messages?.length&&t.title.toLowerCase().includes(filter.trim().toLowerCase()));
+  const chats=getHistory().filter(t=>!t.archived&&t.type==="Chat"&&t.messages?.length&&t.title.toLowerCase().includes(filter.trim().toLowerCase()));
   return <section className="desk">
     <h1>Share a conversation</h1>
     <p>Choose a saved chat and review the text before sharing. Remove confidential details. Attachments stay out of the draft.</p>

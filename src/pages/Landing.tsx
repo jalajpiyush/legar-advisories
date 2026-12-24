@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import "./landing.css";
+import "./editorial.css";
 import { SiteMenu, SiteFooter } from "./SiteMenu";
 import { resource, ResourcePage } from "./Resources";
 
@@ -74,7 +75,7 @@ import {
 } from "lucide-react";
 const request =
   "Review the consulting agreement. Compare the notice periods, check when payment is due and flag anything I should negotiate before signing.";
-function Preview({ open }: { open: () => void }) {
+function Preview({ open, choose }: { open: () => void; choose:(index:number)=>void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [t, set] = useState(0),
     [paused, pause] = useState(false);
@@ -104,6 +105,12 @@ function Preview({ open }: { open: () => void }) {
       window.clearInterval(timer);
     };
   }, [paused, t >= 11]);
+  useEffect(()=>{
+    if(t>=5 && ref.current){
+      const list=ref.current.querySelector(".script")
+      if(list)list.scrollTop=list.scrollHeight
+    }
+  },[Math.floor(t*2)])
   return (
     <div className="film" id="demo">
       <div ref={ref} className="stage">
@@ -146,6 +153,7 @@ function Preview({ open }: { open: () => void }) {
                       ? "Play sample"
                       : "Pause sample"
                 }
+                hidden={matchMedia("(prefers-reduced-motion: reduce)").matches}
                 onClick={() => {
                   if (t >= 11) {
                     set(0);
@@ -157,6 +165,7 @@ function Preview({ open }: { open: () => void }) {
               </button>
             </div>
             <div className="script">
+              <div className="demo-file"><FileText size={17}/> Consulting agreement.pdf <small>{t<1?"Attaching…":"Sample file"}</small></div>
               {t >= 4 && <div className="bubble">{request}</div>}
               {t >= 5 && (
                 <div className="thinking">
@@ -172,12 +181,12 @@ function Preview({ open }: { open: () => void }) {
               {examples.map(
                 ([name, , , answer], i) =>
                   t >= 6 + i * 1.4 && (
-                    <div key={name}>
+                    <a className="demo-clause" href="#review" onClick={()=>choose(i)} key={name}>
                       <b>
                         {name} · §{i + 4}
                       </b>{" "}
-                      {answer}
-                    </div>
+                      {answer} <ArrowRight size={14}/>
+                    </a>
                   ),
               )}
               {t >= 10 && (
@@ -220,6 +229,20 @@ export function Landing({
   onContactSales?: () => void;
 }) {
   const [index, select] = useState(0);
+  const [playback,replay]=useState(0)
+  const [allowance,setAllowance]=useState<{daily:number,bonus:number}>()
+  useEffect(()=>{
+    if(resource)return
+    const controller=new AbortController()
+    fetch('/api/allowance',{signal:controller.signal}).then(r=>r.json()).then(data=>{if(Number.isInteger(data.daily))setAllowance(data)}).catch(()=>{})
+    return ()=>controller.abort()
+  },[])
+  const [redline,revise]=useState(false)
+  const revision=[
+    "Either party must give 30 days’ written notice.",
+    "The Client must approve or dispute each invoice within 7 days of receipt. Payment is due within 15 days of approval.",
+    "Ownership of each deliverable transfers to the Client upon full payment for that deliverable."
+  ][index]
   const [name, question, title, answer, intro, source, next] = examples[index];
   useEffect(() => {
     if (resource) document.title = resource[0] + " | Legal Advisories";
@@ -249,23 +272,16 @@ export function Landing({
           ) : (
             <>
               <div className="intro">
-                <h1>
-                  AI coworker
-                  <br />
-                  for law firms.
-                </h1>
-                <p>
-                  Legal Advisories helps your team research cases, review
-                  contracts and draft documents in one workspace.
-                </p>
-                {actions}
-                <div className="hint">
-                  Explore the <a href="#demo">sample review</a> without signing
-                  in.
+                <h1>Your legal AI coworker.<br/><em>From research to resolution.</em></h1>
+                <p>Research cases, review contracts and draft documents with your team in one workspace.</p>
+                <div className="hero-choices">
+                  <a href="/signup">Get started free <ArrowRight size={16}/></a>
+                  <a href="#demo" onClick={()=>replay(v=>v+1)}><Play size={14} fill="currentColor"/> Watch demo</a>
                 </div>
+                <div className="hint">Or <a href="#review">try a sample contract review</a> without signing in.</div>
                 {strip}
               </div>
-              <Preview open={() => location.assign("/login")} />
+              <Preview key={playback} choose={i=>{select(i);revise(false)}} open={() => location.assign("/login")} />
               <AppMotion />
               <ReviewShowcase select={select} />
               <section id="review" className="la-panel">
@@ -281,7 +297,7 @@ export function Landing({
                     <button
                       key={label}
                       aria-pressed={i === index}
-                      onClick={() => select(i)}
+                      onClick={() => {select(i);revise(false)}}
                     >
                       {label}
                     </button>
@@ -309,15 +325,26 @@ export function Landing({
                       <h3>
                         {index + 4}. {name}
                       </h3>
-                      {intro} <mark>{source}</mark>
+                      {intro} {redline?<><del>{source}</del> <ins>{revision}</ins></>:<mark>{source}</mark>}
                     </div>
                   </article>
+                </div>
+                <div className="sample-tools">
+                  <button aria-pressed={redline} onClick={()=>revise(!redline)}>{redline?'Show original':'Show suggested changes'}</button>
+                  <button onClick={async()=>{const {exportToWord}=await import('../lib/exportUtils');exportToWord('Sample review — '+name,[question,answer,'Source · §'+(index+4),source,'Proposed revision',revision].join("\n\n"))}}>Download sample in Word <ArrowRight size={15}/></button>
                 </div>
                 <div className="la-note">
                   Fictional agreement · Prewritten examples · No upload required
                 </div>
               </section>
               <TrustPanel />
+              <section id="pricing" className="la-block plan-section">
+                <h2>Choose how to get started.</h2>
+                <div className="plan-pair">
+                  <article><small>Individual</small><h3>Free to start</h3><p>{allowance?<>Start each day with {allowance.daily} credits.{allowance.bonus>0&&<> Earn up to {allowance.bonus} more by rating replies.</>}</>:"Try chat, compare drafts and review sample documents."}</p><p>One credit per successful AI reply or edit. Your daily balance appears in chat.</p><a href="/signup">Get started free <ArrowRight size={15}/></a></article>
+                  <article><small>Law firms</small><h3>Team walkthrough</h3><p>Explore shared client documents, review roles and version history.</p><p>Discuss pricing and usage limits for your team before choosing a plan.</p><a href="/contact">Book a demo <ArrowRight size={15}/></a></article>
+                </div>
+              </section>
               <section id="questions" className="la-block">
                 <h2>Frequently asked questions</h2>
                 {[

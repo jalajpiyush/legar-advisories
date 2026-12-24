@@ -1,3 +1,4 @@
+import {invited} from "./release";
 import { Request, Response, NextFunction } from 'express';
 import { adminAuth } from '../lib/firebase-admin';
 import { DecodedIdToken } from 'firebase-admin/auth';
@@ -19,10 +20,11 @@ export const requireAuth = async (
   const token = authHeader.split('Bearer ')[1];
   try {
     const decodedToken = await adminAuth.verifyIdToken(token);
+    if(!invited(decodedToken.uid))return res.status(403).json({error:"Workspace invitation required"});
     req.user = decodedToken;
     next();
   } catch (error) {
-    console.error('Error verifying Firebase ID token:', error);
+
     return res.status(401).json({ error: 'Unauthorized: Invalid token' });
   }
 };

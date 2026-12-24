@@ -1,10 +1,33 @@
+import {FilePreview} from "../components/FilePreview"
+import {readChat} from "../lib/readChat"
+import {Credits} from '../components/FeedbackButtons'
+
+import {AnswerText} from '../components/AnswerText'
+import {FilePenLine, CalendarClock, Send as SendIcon, ChevronRight as NextTask, Columns2, MoreHorizontal} from 'lucide-react'
+import {createPortal as toolPortal} from "react-dom";
+import {SkillLibrary} from "../components/SkillLibrary";
+import {AccountPanel} from "../components/AccountPanel";
+import {Sources} from "../components/Sources";
+import {Evidence} from "../lib/evidence";
+import {getActiveWorkspace} from "../lib/workspaces";
+import {updateChat,getHistory} from "../lib/history";
+import "./tools.css";
+import {chatSeed} from "../lib/chatSeed";
+import {AppPicker,destinations,matchingApps,reviewDraft} from "../components/ChatApps";
+import {Blocks as AppsIcon, Paperclip, FileSearch, Mail} from "lucide-react";
+import "./chat.css";
+import "./workspace-polish.css";
+import "./simple-chat.css";
+import {ArrowUp as SendArrow,SlidersHorizontal, BrainCircuit, LoaderCircle as Busy} from "lucide-react";
+import {Mark as ChatMark} from "../components/AppMarks";
+import {exportToWord as saveChatWord} from "../lib/exportUtils";
 import React, { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   Folder, Briefcase, Plus, Search, ChevronDown, AlertTriangle,
   Settings2, Wand2, Globe, Building2, 
   ChevronRight, FileText, Activity, Users, Bot, User, Check, Mic, AudioLines, VenetianMask, X, Scale,
-  ArrowUpRight, BookOpen, ShieldCheck, Sparkles, Copy, Volume2, VolumeX, Square, RotateCcw, Pencil, Share2, Download
+  ArrowUpRight, BookOpen, ShieldCheck, Sparkles, Copy, Volume2, VolumeX
 } from "lucide-react";
 import { ExportMenu } from '../components/ExportMenu';
 import { DynamicForm } from '../components/DynamicForm';
@@ -17,10 +40,6 @@ import ReactMarkdown from "react-markdown";
 import { addHistoryItem, updateHistoryItemMessages, getHistoryItem, ChatMessage } from "../lib/history";
 import { sendEmailVerification, auth } from '../lib/auth';
 import { useLiveVoice } from '../hooks/useLiveVoice';
-import { chatSeed } from '../lib/chatSeed';
-import { extractFileText } from '../lib/fileText';
-import { exportToPDF, exportToWord } from '../lib/exportUtils';
-import { AppPicker, reviewDraft } from '../components/ChatApps';
 
 import Hammer from 'hammerjs';
 
@@ -96,13 +115,15 @@ const isDocumentContent = (content: string) => {
   return parseLegalDocument(content).isLegalDoc;
 };
 
-export function Dashboard({ 
+import {suggest} from "../lib/reviewPlan"
+export function Dashboard({ bar, workspace,
   currentChatId, 
   onChatIdChange, 
   user,
   audienceMode: propAudienceMode,
   onAudienceModeChange
 }: { 
+  workspace:string, bar?: HTMLDivElement|null,
   currentChatId?: string | null, 
   onChatIdChange?: (id: string | null) => void, 
   user?: any,
@@ -179,43 +200,6 @@ export function Dashboard({
     setTimeout(() => setCopiedIdx(null), 2000);
   };
 
-  const getFollowUpSuggestions = (content: string): string[] => {
-    const c = content.toLowerCase();
-    if (c.includes('138') || c.includes('cheque') || c.includes('dishonor') || c.includes('negotiable')) {
-      return [
-        "Draft the 15-Day Demand Notice for Cheque Dishonour",
-        "Calculate the 30-day limitation deadline under Section 142",
-        "What are the interim compensation rules under Section 143A?"
-      ];
-    }
-    if (c.includes('bns') || c.includes('ipc') || c.includes('criminal') || c.includes('fir')) {
-      return [
-        "What are the bail provisions under BNSS 2023?",
-        "How to file a zero-FIR under Section 173 BNSS?",
-        "Compare penalties under IPC vs BNS 2023"
-      ];
-    }
-    if (c.includes('agreement') || c.includes('contract') || c.includes('nda') || c.includes('lease')) {
-      return [
-        "Draft this complete agreement in Document Studio",
-        "Add an Indian Arbitration & Dispute Resolution clause",
-        "What is the applicable stamp duty and registration requirement?"
-      ];
-    }
-    if (c.includes('divorce') || c.includes('maintenance') || c.includes('marriage')) {
-      return [
-        "What are the grounds for mutual consent divorce under Sec 13B?",
-        "How is maintenance calculated under Section 125 / BNS?",
-        "Draft a mutual settlement agreement outline"
-      ];
-    }
-    return [
-      "Draft a formal Legal Notice for this scenario",
-      "What are the key court precedents from Supreme Court?",
-      "What is the statutory limitation period under Limitation Act 1963?"
-    ];
-  };
-
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
       if (!isResizing || !containerRef.current) return;
@@ -244,7 +228,7 @@ export function Dashboard({
   const [knowledgeSuggestions, setKnowledgeSuggestions] = useState<{concepts: string[], precedents: string[], templates: string[]}>({concepts: [], precedents: [], templates: []});
   
   
-  const { isVoiceMode, voiceState, voiceStatus, lastQuestion, lastAnswer, startVoiceMode, stopVoiceMode } = useLiveVoice();
+  const { isVoiceMode, voiceState, startVoiceMode, stopVoiceMode } = useLiveVoice();
   
   const recognitionRef = useRef<any>(null);
   const isLoadingRef = useRef(false);
@@ -313,7 +297,7 @@ export function Dashboard({
     if (isVoiceMode) {
       stopVoiceMode();
     } else {
-      let initialContext = "You are a bilingual voice assistant fluent in both English and Hinglish (Hindi-English mix). Address user respectfully as Sir. ";
+      let initialContext = "You are a bilingual voice assistant fluent in both English and Hinglish (Hindi-English mix). Use a respectful, conversational tone. ";
       if (uploadedFiles && uploadedFiles.length > 0) {
         initialContext += "User uploaded documents: " + uploadedFiles.map(f => f.name).join(", ");
       }
@@ -331,11 +315,17 @@ export function Dashboard({
       }
     }
   };
-  const [sourcesOpen, setSourcesOpen] = useState(false);
-  const sourcesRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
+  const inbound=useRef(!!chatSeed.current);
+  React.useEffect(()=>{
+    if(chatSeed.current){
+      setPrompt(chatSeed.current.prompt);
+      setUploadedFiles(chatSeed.current.files);
+      chatSeed.current=null;
+    }
+  },[]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -346,7 +336,7 @@ export function Dashboard({
         newFiles.push(files[i]);
       }
       setUploadedFiles(prev => [...prev, ...newFiles]);
-      setSourcesOpen(false);
+      
       e.target.value = '';
     }
   };
@@ -400,16 +390,85 @@ export function Dashboard({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   
   useEffect(() => { promptRef.current = prompt; }, [prompt]);
-  useEffect(() => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-      textareaRef.current.style.height = Math.min(textareaRef.current.scrollHeight, 200) + 'px';
-    }
+  React.useLayoutEffect(() => {
+    const field = textareaRef.current;
+    if (!field) return;
+    const fit = () => {
+      field.style.height = "auto";
+      field.style.height = Math.min(field.scrollHeight, 200) + "px";
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(field.parentElement!, {box:"border-box"});
+    return () => observer.disconnect();
   }, [prompt]);
   const [isLoading, setIsLoading] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
   useEffect(() => { isLoadingRef.current = isLoading; }, [isLoading]);
-  const [chatHistory, setChatHistory] = useState<{role: 'user' | 'model', content: string, citations?: CitationData[] | any[], model?: string, roleName?: string}[]>([]);
+  const [freshReceipt,fresh]=useState<string>()
+  const [chatHistory, setChatHistory] = useState<{role: 'user' | 'model', content: string, citations?: CitationData[] | any[], model?: string, displayText?:string, elapsed?:number, sources?:Evidence[], suggestions?:string, requested?:boolean, receipt?:string, roleName?: string}[]>([]);
+
+  const [matter,setMatter]=useState("");
+  const [client,setClient]=useState("");
+  const [mode,setMode]=useState("Standard");
+  const [useWeb,web]=useState(false);
+  const [tool,display]=useState<"connections"|"skills"|null>(null);
+  const dialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    function show(e:Event){
+      const name=(e as CustomEvent).detail;
+      if(name==="connections"||name==="skills")display(name);
+    }
+    window.addEventListener("workspace-tool",show);
+    return ()=>window.removeEventListener("workspace-tool",show);
+  },[]);
+  useEffect(()=>{if(tool)dialog.current?.showModal();else dialog.current?.close()},[tool]);
+  useEffect(()=>{
+    const sync=()=>{
+      const chat=currentChatId&&getHistoryItem(currentChatId);
+      if(chat){setClient(chat.client||"");setMatter(chat.matter||"")}
+    };
+    sync();window.addEventListener("history-updated",sync);
+    return ()=>window.removeEventListener("history-updated",sync)
+  },[currentChatId]);
+
+  const [format,setFormat]=useState("");
+  const [panel,setPanel]=useState("");
+  useEffect(()=>{
+    const close=(event:Event)=>{
+      for(const menu of document.querySelectorAll<HTMLDetailsElement>('.conversation-tools[open],.reply-more[open]'))
+        if(!menu.contains(event.target as Node)||(event as KeyboardEvent).key==='Escape')menu.open=false
+    }
+    document.addEventListener("pointerdown",close)
+    document.addEventListener("keydown",close)
+    return ()=>{document.removeEventListener("pointerdown",close);document.removeEventListener("keydown",close)}
+  },[])
+  const [destination, selectDestination] = useState<number|null>(null);
+  const [activeApp, highlightApp] = useState(0);
+  const mention = prompt.match(/(?:^|\s)@([a-z]*)$/i);
+  const matches = matchingApps(mention?.[1] || "");
+  const pickApp = (id:number) => {
+    selectDestination(id);
+    setPanel("");
+    setPrompt(prompt.replace(/(^|\s)@[a-z]*$/i,"$1"));
+    textareaRef.current?.focus();
+  };
+  useEffect(()=>{
+    const showApps = () => {
+      highlightApp(0);
+      setPanel("apps");
+      textareaRef.current?.focus();
+    };
+    window.addEventListener("chat-apps",showApps);
+    return ()=>window.removeEventListener("chat-apps",showApps);
+  },[]);
+  const panelRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const close=(e:PointerEvent)=>{if(!panelRef.current?.contains(e.target as Node) && !textareaRef.current?.contains(e.target as Node))setPanel("")};
+    const escape=(e:KeyboardEvent)=>{if(e.key==="Escape")setPanel("")};
+    document.addEventListener("pointerdown",close);
+    document.addEventListener("keydown",escape);
+    return ()=>{document.removeEventListener("pointerdown",close);document.removeEventListener("keydown",escape)};
+  },[]);
 
   useEffect(() => {
     if (chatHistory.length === 0 && user?.uid) {
@@ -428,7 +487,16 @@ export function Dashboard({
     }
   }, [chatHistory.length, user?.uid]);
 
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const pendingChat = useRef<AbortController | null>(null);
+  const [partial,streamText]=useState("");
+  const [chatError,setChatError]=useState("");
+  const cancelChat = () => {
+    streamText("");setChatError("");
+    pendingChat.current?.abort();
+    pendingChat.current = null;
+    setIsLoading(false);
+  };
+  useEffect(()=>()=>{pendingChat.current?.abort();pendingChat.current=null},[]);
   const [currentHistoryId, setCurrentHistoryId] = useState<string | null>(null);
   
   const [showIncognitoToast, setShowIncognitoToast] = useState<{show: boolean, active: boolean}>({ show: false, active: false });
@@ -463,6 +531,11 @@ export function Dashboard({
 
   useEffect(() => {
     if (currentChatId) {
+      if(currentChatId===currentHistoryId)return;
+      setIsStudioOpen(false);setActiveStudioDoc(null);fresh(undefined);
+      setIsIncognito(false);
+      cancelChat();
+      selectDestination(null);setPanel("");setFormat("");setMode("Standard");web(false);setPrompt("");setUploadedFiles([]);
       const item = getHistoryItem(currentChatId);
       if (item && item.messages) {
         setChatHistory(item.messages as any[]);
@@ -481,13 +554,36 @@ export function Dashboard({
     }, 100);
   }, [currentChatId]);
 
+  const draftKey = JSON.stringify(["chatDraft",user?.uid,workspace,currentChatId]);
+  const exitPrivate=()=>{
+    if(mode!=="Local only")return true;
+    if(!window.confirm("Leave local-only mode? This clears the current conversation and draft before switching providers."))return false
+    handleNewChat();setIsIncognito(false);return true
+  }
+  const restoredKey = useRef("");
+  useEffect(()=>{
+    restoredKey.current=draftKey;
+    if(inbound.current){inbound.current=false;return}
+    try {const saved=sessionStorage.getItem(draftKey);if(saved)setPrompt(saved)} catch {}
+  },[draftKey]);
+  useEffect(()=>{
+    if(!user?.uid || isLoading || restoredKey.current!==draftKey) return;
+    const timer=setTimeout(()=>{
+      try {
+        if(!prompt||isIncognito||mode==="Local only") sessionStorage.removeItem(draftKey);
+        else sessionStorage.setItem(draftKey,prompt);
+      } catch {}
+    },180);
+    return ()=>clearTimeout(timer)
+  },[prompt,isLoading,isIncognito,mode,draftKey]);
   const handleNewChat = () => {
+    fresh(undefined);setActiveStudioDoc(null);setIsStudioOpen(false);
+    cancelChat();
+    selectDestination(null);setMatter("");setClient("");setMode("Standard");web(false); setPanel(""); setFormat("");
     setChatHistory([]);
     setCurrentHistoryId(null);
     setPrompt("");
     setUploadedFiles([]);
-    setSelectedTags([]);
-    setIsDeepResearch(false);
     if (onChatIdChange) onChatIdChange(null);
     setTimeout(() => {
       if (textareaRef.current) {
@@ -513,19 +609,6 @@ export function Dashboard({
     };
     window.addEventListener('use-template', handleUseTemplate);
 
-    // chatSeed consume: templates/workflows/guidance/vault-attach/command
-    // palette ka prompt+files yahan aata hai (mount par bhi, event par bhi).
-    const consumeChatSeed = () => {
-      const seed = chatSeed.current;
-      if (!seed) return;
-      chatSeed.current = null;
-      if (seed.prompt) setPrompt(seed.prompt);
-      if (seed.files && seed.files.length) setUploadedFiles(seed.files);
-      setTimeout(() => { textareaRef.current?.focus(); }, 100);
-    };
-    consumeChatSeed();
-    window.addEventListener('chat-seed', consumeChatSeed);
-
     const pendingPrompt = localStorage.getItem('pending_template_prompt');
     if (pendingPrompt) {
       localStorage.removeItem('pending_template_prompt');
@@ -538,55 +621,20 @@ export function Dashboard({
     return () => {
       window.removeEventListener('start-new-chat', handleStartNewChat);
       window.removeEventListener('use-template', handleUseTemplate);
-      window.removeEventListener('chat-seed', consumeChatSeed);
     };
   }, [onChatIdChange]);
 
-  const [isVaultModalOpen, setIsVaultModalOpen] = useState(false);
-  const [appsOpen, setAppsOpen] = useState(false);
   useEffect(() => {
-    const toggleApps = () => setAppsOpen(open => !open);
-    window.addEventListener('chat-apps', toggleApps);
-    return () => window.removeEventListener('chat-apps', toggleApps);
-  }, []);
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "auto" });
+    const stream=messagesEndRef.current?.parentElement;
+    if(!stream)return;
+    const answer=stream.querySelectorAll<HTMLElement>(".chat-meta");
+    const latest=answer[answer.length-1]?.parentElement;
+    if(chatHistory.at(-1)?.role==="model" && latest){
+      stream.scrollTop+=Math.max(0,Math.min(latest.getBoundingClientRect().top-stream.getBoundingClientRect().top-16, latest.getBoundingClientRect().bottom-stream.getBoundingClientRect().bottom+10));
+    } else stream.scrollTop=stream.scrollHeight;
   }, [chatHistory]);
-  const [isKbModalOpen, setIsKbModalOpen] = useState(false);
-
-  const [promptsOpen, setPromptsOpen] = useState(false);
-  const promptsRef = useRef<HTMLDivElement>(null);
-  
-  const [customizeOpen, setCustomizeOpen] = useState(false);
-  const customizeRef = useRef<HTMLDivElement>(null);
-  
-  const [isDeepResearch, setIsDeepResearch] = useState(false);
-
-  const toggleTag = (tag: string) => {
-    setSelectedTags(prev => prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]);
-  };
-
-  const getTagClass = (tag: string) => `flex items-center gap-1.5 text-[12px] font-medium border px-3 py-1.5 rounded-lg shadow-2xs transition-colors cursor-pointer ${selectedTags.includes(tag) ? 'border-neutral-900 dark:border-neutral-200 bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900' : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 hover:border-neutral-300 dark:hover:border-neutral-700 hover:text-neutral-900 dark:hover:text-neutral-200'}`;
-  const getTagSuffix = (tag: string) => <span className="opacity-60 text-[11px] font-mono ml-0.5">{selectedTags.includes(tag) ? '✓' : '+'}</span>;
-  const getDropdownSourceClass = (tag: string, additionalClasses: string = "") => `w-full flex items-center px-3 py-2 rounded-lg transition-colors ${selectedTags.includes(tag) ? 'bg-neutral-100 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 font-semibold' : 'hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-800 dark:text-neutral-200 font-medium'} ${additionalClasses}`;
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (sourcesRef.current && !sourcesRef.current.contains(event.target as Node)) {
-        setSourcesOpen(false);
-      }
-      if (promptsRef.current && !promptsRef.current.contains(event.target as Node)) {
-        setPromptsOpen(false);
-      }
-      if (customizeRef.current && !customizeRef.current.contains(event.target as Node)) {
-        setCustomizeOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
   const handleAskLegalAdvisories = async (overridePrompt?: string | React.MouseEvent | any) => {
+    const started=performance.now();setPanel("");
     const isEvent = overridePrompt && typeof overridePrompt === 'object' && 'preventDefault' in overridePrompt;
     const currentPromptText = typeof overridePrompt === 'string' 
       ? overridePrompt 
@@ -601,27 +649,48 @@ export function Dashboard({
     const currentPrompt = currentPromptText || "Please review the attached file(s).";
     const currentFiles = [...uploadedFiles];
     
+    const controller = new AbortController();
+    pendingChat.current = controller;
+    streamText("");setChatError("");
+    const timeoutId = setTimeout(() => controller.abort(), 40000);
     setIsLoading(true);
 
     try {
-      const fileParts = await Promise.all(currentFiles.map(async (file) => {
-        try {
-          const ex = await extractFileText(file);
-          return { name: file.name, mimeType: file.type, text: ex.text, images: ex.images };
-        } catch (e:any) {
-          return { name: file.name, mimeType: file.type, text: `[This file could not be read: ${e?.message || 'unsupported format'}]`, images: [] as string[] };
-        }
-      }));
+      const fileDataPromises = currentFiles.map(file => {
+        return new Promise<{mimeType: string, data: string, name: string}>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            const result = e.target?.result as string;
+            const base64Data = result.split(',')[1];
+            resolve({
+              mimeType: file.type || 'application/octet-stream',
+              data: base64Data,
+              name: file.name
+            });
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      });
 
+      const fileParts = await Promise.all(fileDataPromises);
+      if(controller.signal.aborted)throw Error("Request stopped");
+      
       let finalContent = currentPrompt;
+      if(destination!==null && destination<5){
+        const kind=destination<2?"email body":destination<4?"calendar event description":"document";
+        finalContent+="\n\nFormat the response as "+kind+" for "+destinations[destination]+". Return only the draft. Do not claim it was sent or saved.";
+      }
+      if(matter.trim()) finalContent+="\n\nMatter: "+matter.trim();
+      const modes:Record<string,string>={"Quick answer":"Answer in a few sentences.","Deep research":"Research date "+new Date().toISOString().slice(0,10)+". Identify jurisdiction, statutes and precise provisions, judgments with court and decision date, source links, exact supporting passages, opposing authorities and missing information. Mark unsupported claims as unverified. Never fabricate citations.","Draft":"Draft for legal review. Mark missing facts in brackets.","Review":"Identify risks and cite exact passages.","Compare":"Compare both files clause by clause and quote both versions.","Ask my files":"Use only the supplied files. Quote evidence or say when it is missing."}
+      if(mode==="Compare"&&currentFiles.length<2)throw Error("Attach at least two files to compare.")
+      if(mode==="Ask my files"&&!currentFiles.length)throw Error("Attach a file to use this mode.")
+      if(modes[mode])finalContent+="\n"+modes[mode]
+      if(format) finalContent+="\nResponse style: "+format;
       if (currentFiles.length > 0) {
         finalContent += "\n\n" + currentFiles.map(f => `[Attached File: ${f.name}]`).join("\n");
       }
-      if (selectedTags.length > 0) {
-        finalContent += "\n\n[Selected Sources: " + selectedTags.join(", ") + "]";
-      }
-
-      const userMessage = { role: 'user' as const, content: finalContent };
+      const userMessage = { role: 'user' as const, content: finalContent, displayText: currentPrompt + currentFiles.map(f=>'\n'+f.name).join('') };
       setChatHistory(prev => [...prev, userMessage]);
       setPrompt("");
       setUploadedFiles([]);
@@ -630,28 +699,25 @@ export function Dashboard({
       let token: string | undefined = undefined;
       try {
         if (auth.currentUser) {
-          token = await Promise.race([
-            auth.currentUser.getIdToken(),
-            new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 8000))
-          ]);
+          token=await auth.currentUser.getIdToken();
         }
       } catch (e) {
         // Continue even if token retrieval fails
       }
 
-      const controller = new AbortController(); abortRef.current = controller;
-      const timeoutId = setTimeout(() => controller.abort(), 120000);
+      if(controller.signal.aborted)throw Error("Request stopped");
+
 
       const res = await fetch("/api/chat", {
         method: "POST",
         signal: controller.signal,
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
-          messages: [...chatHistory, userMessage],
+          messages: [...chatHistory.map(({role,content,displayText})=>({role,content:displayText||content})), userMessage],
+          stream:true,incognito: isIncognito, useWeb,
           files: fileParts,
           role: chatRole,
-          stream: true,
-          model: 'gemini-3.1-flash-lite',
+          localOnly:mode==='Local only',
           practiceSettings: {
             jurisdiction: localStorage.getItem('legal_advisories_jurisdiction') || 'Supreme Court of India',
             criminalRegime: localStorage.getItem('legal_advisories_criminal_regime') || 'concordance',
@@ -659,53 +725,31 @@ export function Dashboard({
           }
         })
       });
-      clearTimeout(timeoutId);
 
-      let hId = currentHistoryId;
-      if (!isIncognito) {
-        if (!hId) {
-          hId = addHistoryItem(currentPrompt.substring(0, 50) + (currentPrompt.length > 50 ? "..." : ""), "Chat", [...chatHistory, userMessage]);
-          setCurrentHistoryId(hId); if (onChatIdChange) onChatIdChange(hId);
-        } else {
-          updateHistoryItemMessages(hId, [...chatHistory, userMessage]);
-        }
-      }
 
+      if(pendingChat.current!==controller)return;
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
         throw new Error(errorData.error || `Server responded with status ${res.status}`);
       }
 
-      let aiContent = "";
-      let modelUsed = res.headers.get('x-model') || (geminiModel === 'auto' ? 'gemini-3.1-flash-lite' : geminiModel);
-      let roleName = 'Legal Advisories Counsel';
-      const ctype = res.headers.get('content-type') || '';
-      if (ctype.includes('text/plain') && res.body) {
-        // Streaming: jawab ke tukde aate hi screen par dikhao
-        setChatHistory(prev => [...prev, { role: 'model' as const, content: '' }]);
-        const reader = res.body.getReader(); const dec = new TextDecoder();
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          aiContent += dec.decode(value, { stream: true });
-          const snapshot = aiContent;
-          setChatHistory(prev => { const copy = [...prev]; copy[copy.length - 1] = { ...copy[copy.length - 1], content: snapshot }; return copy; });
-        }
-        if (!aiContent) throw new Error('Jawab khali aaya, dobara try karein.');
-        // streaming wala placeholder hatao, neeche poora message citations ke saath lagega
-        setChatHistory(prev => prev.slice(0, -1));
-      } else {
-        const data = await res.json();
-        aiContent = data.message?.content || data.reply || "Error parsing response.";
-        modelUsed = data.message?.model || modelUsed;
-        roleName = data.message?.roleName || roleName;
+      const data = await readChat(res,text=>{if(pendingChat.current===controller)streamText(text)});
+      if(pendingChat.current!==controller)return;
+      window.dispatchEvent(new Event("credits"));const aiContent = data.message?.content || data.reply;
+      if(!aiContent)throw new Error("No response was generated.");
+      if(destination!==null && (data.message?.content || data.reply)){
+        const subject = destination<2 ? aiContent.match(/^Subject:\s*([^\n]+)\n+/i) : null;
+        reviewDraft(destination,subject?.[1] || matter.trim() || "Legal Advisories",subject ? aiContent.slice(subject[0].length) : aiContent);
+        selectDestination(null);
       }
+      const modelUsed = data.message?.model || (geminiModel === 'auto' ? 'gemini-3.1-flash-lite' : geminiModel);
+      const roleName = data.message?.roleName || 'Legal Advisories Counsel';
       
       // Automatic Legal Document detection for split-screen studio
       // CRITICAL: Document Studio only auto-opens when drafting an instrument, not for everyday conversations
       const parsedDoc = parseLegalDocument(aiContent, currentPrompt, chatRole);
-      if (parsedDoc.isDraft) {
-        setActiveStudioDoc({ title: parsedDoc.title, content: parsedDoc.cleanContent });
+      if (parsedDoc.isDraft && destination===null) {
+        setActiveStudioDoc({ id:String(chatHistory.length+1),title: parsedDoc.title, content: parsedDoc.cleanContent });
         if (window.innerWidth >= 1024) {
           setIsStudioOpen(true);
         }
@@ -717,40 +761,30 @@ export function Dashboard({
         role: 'model' as const, 
         content: aiContent, 
         citations: extractedCitations,
+        sources:data.message?.sources||[],suggestions:data.message?.suggestions,requested:useWeb,
         model: modelUsed,
-        roleName: roleName
+        elapsed: performance.now()-started,
+        receipt:data.message?.receipt, roleName: roleName
       };
 
-      setChatHistory(prev => {
-        const newHistory = [...prev, modelMsg];
-        if (!isIncognito) {
-          setTimeout(() => { if (hId) updateHistoryItemMessages(hId, newHistory); }, 0);
+      try{sessionStorage.removeItem(draftKey)}catch{}
+      const complete=[...chatHistory,userMessage,modelMsg];
+      fresh(modelMsg.receipt);setChatHistory(complete);
+      if(!isIncognito){
+        if(currentHistoryId) updateHistoryItemMessages(currentHistoryId,complete);
+        else {
+          const title=currentPrompt.trim()||currentFiles[0]?.name||"New chat";
+          const id=addHistoryItem(title.slice(0,50)+(title.length>50?"…":""),"Chat",complete,{client:client.trim(),matter:matter.trim()});
+          setCurrentHistoryId(id);onChatIdChange?.(id);
         }
-        return newHistory;
-      });
-    } catch (error: any) {
-      if (error?.name === 'AbortError') {
-        setChatHistory(prev => [...prev, { role: 'model' as const, content: '_Stopped. You can edit your question or ask again._' }]);
-        return;
       }
-      console.error(error);
-      const isNetworkError = error.message.includes("Load failed") || error.message.includes("Failed to fetch");
-      const errorMsg = { 
-        role: 'model' as const, 
-        content: isNetworkError 
-          ? `**Error:** Failed to connect to the server. The server might be restarting or updating. Please wait a few seconds and try again.\n\nDetails: ${error.message}`
-          : `**Error:** Failed to connect to the Legal Advisories backend.\n\nDetails: ${error.message}` 
-      };
-      setChatHistory(prev => {
-        const newHistory = [...prev, errorMsg];
-        if (currentHistoryId && !isIncognito) {
-          setTimeout(() => updateHistoryItemMessages(currentHistoryId, newHistory), 0);
-        }
-        return newHistory;
-      });
+    } catch (error: any) {
+      if(pendingChat.current!==controller)return;
+      setPrompt(currentPrompt);setUploadedFiles(currentFiles);setChatHistory(chatHistory);
+      setChatError(controller.signal.aborted?"The response timed out. Your draft is ready to retry.":error instanceof TypeError?"Couldn’t reach the server. Check your connection and retry.":error?.message||"Unable to send. Please retry.");
     } finally {
-      abortRef.current = null;
-      setIsLoading(false);
+      clearTimeout(timeoutId);
+      if(pendingChat.current===controller){pendingChat.current=null;setIsLoading(false)}
     }
   };
 
@@ -769,7 +803,7 @@ export function Dashboard({
       className={`flex flex-1 ${
         isStudioOpen && activeStudioDoc 
           ? 'w-full h-full flex-col lg:flex-row overflow-hidden' 
-          : 'flex-col items-center max-w-[1020px] mx-auto h-full w-full overflow-hidden'
+          : 'flex-col items-center mx-auto h-full w-full overflow-hidden'
       } relative transition-colors ${
         isDragging ? 'bg-blue-50/50 rounded-2xl ring-2 ring-blue-400 ring-inset' : ''
       }`}
@@ -830,7 +864,7 @@ export function Dashboard({
                     : 'text-neutral-500 dark:text-neutral-400'
                 }`}>
                   {showIncognitoToast.active 
-                    ? 'Private session · Chats will not be saved' 
+                    ? 'History paused · AI providers still process requests' 
                     : 'Standard mode · Chats saved to your private history'}
                 </span>
               </div>
@@ -853,14 +887,18 @@ export function Dashboard({
 
       {/* Left Pane: Advisory Chat Container */}
       <div 
-        style={isStudioOpen && activeStudioDoc && typeof window !== 'undefined' && window.innerWidth >= 1024 ? { width: `calc(${splitRatio}% - 4px)` } : undefined}
-        className={`flex flex-1 flex-col items-center h-full overflow-y-auto ${
+        style={isStudioOpen && activeStudioDoc ? { width: `calc(${splitRatio}% - 4px)` } : undefined}
+        className={`simple-pane chat-pane flex flex-1 flex-col items-center h-full overflow-y-auto ${
           isStudioOpen && activeStudioDoc 
             ? 'px-4 lg:px-6 pt-20 md:pt-14 pb-6 min-w-0 w-full relative' 
             : 'pt-24 [@media(max-height:500px)]:pt-16 md:pt-16 px-4 md:px-8 w-full pb-6 relative'
         }`}
       >
-        <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-40 flex items-center gap-2">
+        {bar&&toolPortal(<details className="conversation-tools" onBlur={e=>{if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget as Node))e.currentTarget.open=false}} onKeyDown={e=>{if(e.key==="Escape")e.currentTarget.open=false}}>
+          <summary title="Chat options" aria-label="Chat options">{isIncognito?<VenetianMask size={17}/>:<MoreHorizontal size={17}/>}</summary>
+          <div className="inline-tools">
+          <Credits/>
+          <button onClick={()=>window.dispatchEvent(new Event('command-menu'))}><Search size={15}/>Search workspace</button>
           {activeStudioDoc && (
             <button
               onClick={() => setIsStudioOpen(!isStudioOpen)}
@@ -876,16 +914,6 @@ export function Dashboard({
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
           )}
-
-        <button
-          id="dashboard-new-chat-btn"
-          onClick={handleNewChat}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all border shadow-2xs bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-200 border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-800 hover:border-neutral-300 dark:hover:border-neutral-700 active:scale-95 cursor-pointer"
-          title="Start a new chat (⌘N)"
-        >
-          <Plus className="w-4 h-4 text-neutral-600 dark:text-neutral-300" />
-          <span className="hidden sm:inline">New Chat</span>
-        </button>
 
         {isIncognito && (
           <span className="hidden sm:inline-flex items-center gap-1.5 text-[11.5px] font-medium text-amber-700 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/60 px-2.5 py-1 rounded-lg">
@@ -910,42 +938,39 @@ ${msg.content}`).join('\n\n---\n\n')}
             if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
             toastTimerRef.current = setTimeout(() => setShowIncognitoToast(prev => ({ ...prev, show: false })), 4000);
             
-            if (newState) {
-              setChatHistory([]);
-              setCurrentHistoryId(null);
-              if (onChatIdChange) onChatIdChange(null);
-            }
+            handleNewChat();
           }}
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all border shadow-2xs cursor-pointer ${
             isIncognito 
               ? 'bg-neutral-900 dark:bg-neutral-800 text-white border-neutral-900 dark:border-neutral-700 shadow-md ring-2 ring-neutral-400/20' 
               : 'bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 border-neutral-200 dark:border-neutral-800 hover:bg-neutral-50 dark:hover:bg-neutral-800 hover:text-neutral-900 dark:hover:text-neutral-100'
           }`}
-          title={isIncognito ? "Incognito mode active. Chat history will not be saved." : "Switch to Incognito mode"}
+          aria-pressed={isIncognito} aria-label="Incognito" title={isIncognito ? "Incognito mode active. Chat history will not be saved." : "Switch to Incognito mode"}
         >
           <VenetianMask className="w-4 h-4" />
           <span className="hidden sm:inline">Incognito</span>
         </button>
-      </div>
+      </div></details>,bar)}
 
-      {/* ChatGPT-style Clean Zero-State Greeting */}
-      {chatHistory.length === 0 && (
-        <div className="flex-1 flex flex-col items-center justify-center -mt-8 sm:-mt-12 w-full max-w-[800px] text-center px-4 my-auto">
-          <div className="w-12 h-12 rounded-2xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 flex items-center justify-center font-serif text-2xl font-bold mb-4 shadow-sm select-none">
-            L
-          </div>
-          <h1 className="text-3xl sm:text-4xl md:text-5xl font-serif text-neutral-900 dark:text-neutral-100 tracking-tight font-normal mb-2.5">
-            {getGreeting()}, {firstName}
-          </h1>
-          <p className="text-sm sm:text-base text-neutral-500 dark:text-neutral-400 max-w-lg">
-            How can I assist your legal research, drafting, or advisory practice today?
-          </p>
+      {!chatHistory.length&&<section className="welcome-chat">
+        <div><img src="/favicon.svg?v=original" alt=""/>Legal Advisories</div>
+        <p>Hi {firstName}. I’m your legal AI assistant. Pick a task below or ask me a question. You can review every draft before sharing it.</p>
+        <div className="starter-list">
+          {([
+            [FilePenLine,"Draft an engagement letter","From a few facts, in your own words.","Help me draft an engagement letter. Ask about the parties, scope, fees and jurisdiction first."],
+            [FileSearch,"Summarize a document","Upload a contract, order or filing and get the key points.","Summarize the attached document, flag obligations and deadlines, and cite the relevant passages."],
+            [SendIcon,"Draft a client update","Where the matter stands, ready for your review.","Draft a concise client update. Ask me about progress, next steps and dates first."],
+            [CalendarClock,"List this week’s deadlines","Find upcoming dates in your matter notes.","Identify this week’s deadlines in the notes I provide. Ask for missing dates and sources. "]
+          ] as const).map(([Icon,title,hint,text])=><button key={title} onClick={()=>{
+            setPrompt(previous=>previous?previous+"\n"+text:text);
+            textareaRef.current?.focus();
+            if(Icon===FileSearch&&!uploadedFiles.length)fileInputRef.current?.click();
+          }}><Icon size={15}/><span>{title}<small>{hint}</small></span><NextTask size={15}/></button>)}
         </div>
-      )}
-      
+      </section>}
       {/* ChatGPT-style Conversation Stream */}
       {chatHistory.length > 0 && (
-        <div className="w-full max-w-[800px] mb-8 space-y-7">
+        <div className="chat-stream w-full max-w-[800px] mb-8 space-y-7">
           {chatHistory.map((msg, idx) => {
             const docInfo = parseLegalDocument(msg.content);
             const citations = (msg.citations && msg.citations.length > 0) 
@@ -956,7 +981,7 @@ ${msg.content}`).join('\n\n---\n\n')}
               return (
                 <div key={idx} className="flex justify-end w-full">
                   <div className="max-w-[85%] sm:max-w-[75%] bg-neutral-100 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 rounded-3xl px-5 py-3.5 text-[15px] sm:text-[16px] leading-relaxed shadow-2xs break-words">
-                    <div className="whitespace-pre-wrap">{msg.content}</div>
+                    <div className="whitespace-pre-wrap">{msg.displayText||msg.content}</div>
                   </div>
                 </div>
               );
@@ -966,14 +991,7 @@ ${msg.content}`).join('\n\n---\n\n')}
             return (
               <div key={idx} className="w-full space-y-3 text-left">
                 {/* Header identity */}
-                <div className="flex items-center gap-2.5 text-xs text-neutral-500 dark:text-neutral-400 font-medium select-none">
-                  <div className="w-6 h-6 rounded-full bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 flex items-center justify-center font-serif font-bold text-[12px] shadow-xs">
-                    L
-                  </div>
-                  <span className="font-semibold text-neutral-800 dark:text-neutral-200">Legal Advisories</span>
-                  <span className="text-neutral-300 dark:text-neutral-600">·</span>
-                  <span className="text-neutral-500 dark:text-neutral-400 capitalize">{chatRole} Counsel</span>
-                </div>
+                <div className="chat-meta"><BrainCircuit size={15}/> {msg.elapsed!=null && <span>Responded in {(msg.elapsed/1000).toFixed(1)}s</span>}</div>
 
                 {/* Drafted Legal Instrument Banner (if detected) */}
                 {docInfo.isLegalDoc && (
@@ -994,7 +1012,7 @@ ${msg.content}`).join('\n\n---\n\n')}
                     <button
                       type="button"
                       onClick={() => {
-                        setActiveStudioDoc({ title: docInfo.title, content: docInfo.cleanContent });
+                        setActiveStudioDoc(prev=>prev?.id===String(idx)?prev:{ id:String(idx),title: docInfo.title, content: docInfo.cleanContent });
                         setIsStudioOpen(true);
                       }}
                       className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
@@ -1024,7 +1042,7 @@ ${msg.content}`).join('\n\n---\n\n')}
                     return (
                       <div className="flex flex-col lg:flex-row gap-6 w-full">
                         <div className="flex-1">
-                          <ReactMarkdown>{textContent}</ReactMarkdown>
+                          <AnswerText text={textContent} fresh={!!msg.receipt && msg.receipt===freshReceipt && idx===chatHistory.length-1}/>
                         </div>
                         {formSchema && (
                           <div className="w-full lg:w-80 shrink-0">
@@ -1040,7 +1058,8 @@ ${msg.content}`).join('\n\n---\n\n')}
                   })()}
                 </div>
 
-                {/* Interactive Statutory Citations */}
+                <Sources sources={msg.sources} requested={msg.requested} suggestions={msg.suggestions}/>
+                {!!citations?.length&&<small>Statutes mentioned · Check the current text before relying on them.</small>}
                 {citations && citations.length > 0 && (
                   <div className="pt-2">
                     <div className="flex flex-wrap gap-1.5">
@@ -1066,6 +1085,7 @@ ${msg.content}`).join('\n\n---\n\n')}
                 )}
 
                 {/* ChatGPT-style Action Toolbar (Copy, Read Aloud / Talk, Feedback, Studio View) */}
+                <div className="reply-tools">
                 <div className="flex items-center justify-between pt-2 border-t border-neutral-100 dark:border-neutral-800/70 text-neutral-400">
                   <div className="flex items-center gap-1">
                     {/* Copy button */}
@@ -1091,28 +1111,8 @@ ${msg.content}`).join('\n\n---\n\n')}
                     </button>
 
                     {/* Thumbs up / down feedback */}
-                    <FeedbackButtons message={msg.content} />
-                    <button onClick={async()=>{ const data={title:'Legal Advisories',text:msg.content}; if((navigator as any).share){ try{ await (navigator as any).share(data);}catch{} } else { await navigator.clipboard?.writeText(msg.content); } }} className="p-1.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors" title="Share answer"><Share2 className="w-4 h-4" /></button>
-                    <button onClick={()=>exportToPDF('Legal Advisories Answer', msg.content, {signature:false})} className="p-1.5 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors" title="Download PDF"><Download className="w-4 h-4" /></button>
-                    <button onClick={()=>exportToWord('Legal Advisories Answer', msg.content)} className="px-2 py-1 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 text-xs font-medium transition-colors" title="Download Word">Word</button>
-                    {idx === chatHistory.length - 1 && !isLoading && (<>
-                      <button onClick={()=>{ const lastUser=[...chatHistory].reverse().find(m=>m.role==='user'); if(lastUser) handleAskLegalAdvisories(lastUser.content.replace(/\[Attached File:[^\]]+\]/g,'').trim()); }} className="flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 text-xs font-medium transition-colors" title="Regenerate answer"><RotateCcw className="w-3.5 h-3.5" /> Regenerate</button>
-                      <button onClick={()=>{ const lastUser=[...chatHistory].reverse().find(m=>m.role==='user'); if(lastUser) setPrompt(lastUser.content.replace(/\[Attached File:[^\]]+\]/g,'').trim()); }} className="flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 text-xs font-medium transition-colors" title="Edit your question"><Pencil className="w-3.5 h-3.5" /> Edit question</button>
-                    </>)}
+                    {msg.model==="guide"&&<small>General guidance · verify locally</small>}{msg.model==="safety"&&<small>Emergency guidance · free</small>}{msg.model==="intake"&&<small>Intake guidance · free</small>}{msg.model==="local-qwen"&&<small>Local AI draft · verify facts and dates</small>}<FeedbackButtons receipt={msg.receipt} />
 
-                    {/* Studio View button */}
-                    {docInfo.isLegalDoc && (
-                      <button
-                        onClick={() => {
-                          setActiveStudioDoc({ title: docInfo.title, content: docInfo.cleanContent });
-                          setIsStudioOpen(true);
-                        }}
-                        className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg transition-colors cursor-pointer"
-                      >
-                        <span>Studio View</span>
-                        <ArrowUpRight className="w-3 h-3" />
-                      </button>
-                    )}
                   </div>
 
                   {docInfo.isLegalDoc && (
@@ -1120,135 +1120,100 @@ ${msg.content}`).join('\n\n---\n\n')}
                   )}
                 </div>
 
-                {/* 2-Way Conversational Follow-up Chips (Only on the latest assistant message) */}
-                {idx === chatHistory.length - 1 && (
-                  <div className="pt-3 space-y-1.5">
-                    <div className="text-[11px] font-semibold text-neutral-400 dark:text-neutral-500 uppercase tracking-wider">
-                      Suggested Next Steps
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {getFollowUpSuggestions(msg.content).map((suggestion, sIdx) => (
-                        <button
-                          key={sIdx}
-                          onClick={() => handleAskLegalAdvisories(suggestion)}
-                          className="text-xs px-3 py-1.5 rounded-full border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 hover:border-blue-500 dark:hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-all text-neutral-700 dark:text-neutral-300 shadow-2xs hover:shadow-xs cursor-pointer text-left"
-                        >
-                          💬 {suggestion}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                  {msg.roleName&&msg.model!=="safety"&&<details className="reply-more"><summary aria-label="More response options"><MoreHorizontal size={16}/></summary>
+                {msg.roleName && msg.model!=="safety" && <div className="chat-actions">
+                  <button title="Edit in Studio" onClick={()=>{setActiveStudioDoc(prev=>prev?.id===String(idx)?prev:{id:String(idx),title:docInfo.isLegalDoc?docInfo.title:"Response draft",content:docInfo.cleanContent||msg.content});setIsStudioOpen(true)}}><FileText size={15}/><span>Edit in Studio</span></button>
+                  <button title="Download Word" onClick={()=>saveChatWord("Legal Advisories",msg.content)}><ChatMark id={4}/><span>Download Word</span></button>
+                  <button title="Use in apps" onClick={()=>window.dispatchEvent(new CustomEvent("navigate",{detail:{page:"integrations",draft:{title:"Legal Advisories",content:msg.content}}}))}><ChatMark id={0}/><ChatMark id={1}/><span>Use in apps</span></button>
+                </div>}
+                  {idx===chatHistory.length-1&&<div className="revise-actions">{["Make it shorter","Explain in more detail","Simplify the language","Try another answer to my previous question"].map((text,i)=><button key={text} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setPrompt(text);textareaRef.current?.focus()}}>{i===3?"Regenerate":text}</button>)}</div>}
+                  </details>}
+                </div>
               </div>
             );
           })}
 
+          {isLoading&&partial&&<div className="answer-text whitespace-pre-wrap" aria-busy="true">{partial}</div>}
+          {isLoading && !partial && <div role="status" className="chat-meta thinking"><i/><i/><i/>Preparing your response…</div>}
           <div ref={messagesEndRef} />
-
-          {/* ChatGPT-style Loading State */}
-          {isLoading && (
-            <div className="w-full space-y-3 text-left">
-              <div className="flex items-center gap-2.5 text-xs text-neutral-500 dark:text-neutral-400 font-medium select-none">
-                <div className="w-6 h-6 rounded-full bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 flex items-center justify-center font-serif font-bold text-[12px] shadow-xs">
-                  L
-                </div>
-                <span className="font-semibold text-neutral-800 dark:text-neutral-200">Legal Advisories</span>
-                <span className="text-neutral-300 dark:text-neutral-600">·</span>
-                <span className="text-neutral-500 dark:text-neutral-400">Thinking...</span><button onClick={()=>abortRef.current?.abort()} className="ml-2 flex items-center gap-1 px-2.5 py-1 rounded-full bg-black text-white text-xs font-medium"><Square className="w-3 h-3" /> Stop</button>
-              </div>
-              <div className="flex items-center gap-1.5 py-1">
-                <div className="w-2.5 h-2.5 bg-neutral-400 dark:bg-neutral-500 rounded-full animate-bounce"></div>
-                <div className="w-2.5 h-2.5 bg-neutral-400 dark:bg-neutral-500 rounded-full animate-bounce" style={{ animationDelay: "0.2s" }}></div>
-                <div className="w-2.5 h-2.5 bg-neutral-400 dark:bg-neutral-500 rounded-full animate-bounce" style={{ animationDelay: "0.4s" }}></div>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
       {/* Main Prompt Container */}
-      <div className="w-full max-w-[800px] mt-auto shrink-0">
-        {/* Top actions */}
-        {chatHistory.length === 0 && (
-          <div className="flex items-center justify-center gap-4 md:gap-6 mb-3 px-1 text-[13px] md:text-[14px] font-semibold text-gray-900 dark:text-neutral-100 w-full">
-            <div className="relative group shrink-0 snap-start">
-              <button className="flex items-center gap-2 hover:text-gray-600 dark:text-neutral-400 transition-colors">
-                <Folder className="w-[18px] h-[18px] opacity-80" /> Choose project
-                <ChevronDown className="w-4 h-4 ml-1 opacity-50" />
-              </button>
-              <div className="absolute left-0 mt-2 w-56 bg-white dark:bg-neutral-900 rounded-xl shadow-lg border border-gray-100 dark:border-neutral-800 py-1.5 z-50 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all">
-                <div className="px-3 py-2 text-xs font-semibold text-gray-400 dark:text-neutral-500 uppercase tracking-wider">Recent Projects</div>
-                <div className="px-4 py-2 text-[13px] text-gray-500 dark:text-neutral-400 italic">No recent projects</div>
-                <div className="h-px bg-gray-100 dark:bg-neutral-800 my-1"></div>
-                <button onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: { page: 'vault' } }))} className="w-full text-left px-4 py-2 text-[14px] font-medium text-blue-600 hover:bg-blue-50 transition-colors">+ Create New Project</button>
-              </div>
-            </div>
-            
-            <div className="relative group shrink-0 snap-start">
-              <button className="flex items-center gap-2 hover:text-gray-600 dark:text-neutral-400 transition-colors">
-                <Briefcase className="w-[18px] h-[18px] opacity-80" /> Set client matter
-                <ChevronDown className="w-4 h-4 ml-1 opacity-50" />
-              </button>
-              <div className="absolute left-0 mt-2 w-56 bg-white dark:bg-neutral-900 rounded-xl shadow-lg border border-gray-100 dark:border-neutral-800 py-1.5 z-50 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all">
-                <div className="px-3 py-2 text-xs font-semibold text-gray-400 dark:text-neutral-500 uppercase tracking-wider">Active Matters</div>
-                <div className="px-4 py-2 text-[13px] text-gray-500 dark:text-neutral-400 italic">No active matters</div>
-                <div className="h-px bg-gray-100 dark:bg-neutral-800 my-1"></div>
-                <button onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: { page: 'cases' } }))} className="w-full text-left px-4 py-2 text-[14px] font-medium text-blue-600 hover:bg-blue-50 transition-colors">View All Matters</button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Input area */}
-        <div className="bg-[#f9f9fa] dark:bg-neutral-950 border border-gray-200 dark:border-neutral-800/80 rounded-xl sm:rounded-2xl p-3 sm:p-4 flex flex-col relative focus-within:ring-2 focus-within:ring-gray-200 dark:ring-neutral-800 dark:focus-within:ring-neutral-700 transition-all shadow-[0_2px_12px_rgb(0,0,0,0.02)]">
-          {appsOpen && (
-            <AppPicker
-              query=""
-              active={-1}
-              close={() => setAppsOpen(false)}
-              choose={(id) => {
-                setAppsOpen(false);
-                const lastReply = [...chatHistory].reverse().find(m => m.role === 'model')?.content || '';
-                const content = lastReply || prompt;
-                const title = (content.split("\n").find(line => line.trim()) || 'Legal Advisories chat').replace(/[#*_]/g, '').trim().slice(0, 80);
-                reviewDraft(id, title, content);
-              }}
-            />
-          )}
+      <div className="chat-dock w-full mt-auto shrink-0">
+        {toolPortal(<dialog ref={dialog} className="desk-dialog" aria-label={tool==="skills"?"Skills library":"Connected accounts"} onCancel={()=>display(null)}>
+          <button className="tool-close" aria-label="Close tools" onClick={()=>display(null)}><X size={17}/></button>
+          {tool==="skills"&&<SkillLibrary scope={JSON.stringify([user?.uid,getActiveWorkspace().id,"skills"])} apply={text=>{
+            setPrompt(value=>[value,text].filter(Boolean).join("\n\n"));display(null);requestAnimationFrame(()=>textareaRef.current?.focus());
+          }}/>}
+          <div hidden={tool!=="connections"}><AccountPanel active={tool==="connections"} attach={file=>{setUploadedFiles(old=>[...old,file]);display(null)}}/></div>
+        </dialog>,document.body)}
+        {mode!=="Standard"&&<button className="active-mode" onClick={()=>{if(exitPrivate()){setMode("Standard");web(false)}}}>{mode} ×</button>}
+        {chatError&&<div className="send-notice" role="alert"><span>{chatError}</span><button onClick={()=>{setChatError("");textareaRef.current?.focus()}} aria-label="Dismiss error"><X size={16}/></button></div>}
+        <div className="chat-box dark:bg-neutral-950 border border-gray-200 dark:border-neutral-800/80 rounded-xl sm:rounded-2xl p-3 sm:p-4 flex flex-col relative focus-within:ring-2 focus-within:ring-gray-200 dark:ring-neutral-800 dark:focus-within:ring-neutral-700 transition-all shadow-[0_2px_12px_rgb(0,0,0,0.02)]">
           {uploadedFiles.length > 0 && (
             <div className="flex flex-wrap gap-2 mb-4">
               {uploadedFiles.map((file, index) => (
-                <div key={index} className="flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-neutral-900 text-gray-700 dark:text-neutral-300 border border-gray-200 dark:border-neutral-800 shadow-sm rounded-lg text-[13px] font-medium">
+                <div key={file.name+file.lastModified+index} className="flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-neutral-900 text-gray-700 dark:text-neutral-300 border border-gray-200 dark:border-neutral-800 shadow-sm rounded-lg text-[13px] font-medium">
                   <FileText className="w-4 h-4 text-blue-500" />
-                  <span className="truncate max-w-[150px]">{file.name}</span>
-                  <button onClick={() => removeFile(index)} className="hover:bg-gray-100 dark:bg-neutral-800 p-0.5 rounded-md ml-1 text-gray-400 dark:text-neutral-500 hover:text-gray-600 dark:text-neutral-400 transition-colors">
+                  <FilePreview file={file}/>
+                  <button aria-label={"Remove "+file.name} onClick={() => removeFile(index)} className="hover:bg-gray-100 dark:bg-neutral-800 p-0.5 rounded-md ml-1 text-gray-400 dark:text-neutral-500 hover:text-gray-600 dark:text-neutral-400 transition-colors">
                     <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                   </button>
                 </div>
               ))}
             </div>
           )}
+          {useWeb&&<button className="web-token" onClick={()=>{web(false);if(mode==="Deep research")setMode("Standard")}}>Web sources enabled ×</button>}
+          {destination!==null && <div className="selected-destination">
+            <button className="app-token" onClick={()=>selectDestination(null)} title="Remove selected app"><ChatMark id={destination}/>{destinations[destination]}<X size={13}/></button>
+            {prompt.trim() && !uploadedFiles.length
+              ? <button className="use-text" onClick={()=>reviewDraft(destination,matter.trim()||"Legal Advisories",prompt)} title="Review your text without sending it to AI">Use my text <ArrowUpRight size={14}/></button>
+              : <small>Review after reply</small>}
+          </div>}
           <textarea 
             ref={textareaRef}
             value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
+            aria-label="Chat message"
+            onChange={(e) => {
+              const typed=e.target.value;
+              const token=typed.match(/(^|\s)@([a-z]+)\s$/i);
+              if(token){
+                const ids=matchingApps(token[2]);
+                if(ids.length===1){
+                  selectDestination(ids[0]);
+                  setPrompt(typed.slice(0,-token[2].length-2));
+                  setPanel("");return;
+                }
+              }
+              setPrompt(typed);
+              highlightApp(0);
+              setPanel(/(^|\s)@[a-z]*$/i.test(e.target.value)?"apps":"");
+            }}
             onKeyDown={(e) => {
+              if(e.nativeEvent.isComposing)return;
+              if(panel==="apps" && matches.length){
+                if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+                  e.preventDefault();highlightApp((activeApp+(e.key==="ArrowDown"?1:-1)+matches.length)%matches.length);return;
+                }
+                if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();pickApp(matches[activeApp]??matches[0]);return;}
+              }
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 handleAskLegalAdvisories();
               }
             }}
-            placeholder="Ask Legal Advisories anything..."
+            placeholder={destination===null?"Ask anything":"Describe what to prepare for "+destinations[destination]+"…"}
             className="w-full bg-transparent resize-none outline-none text-gray-800 dark:text-neutral-200 placeholder:text-gray-400 dark:text-neutral-500 dark:placeholder:text-neutral-500 dark:text-neutral-500 text-[15px] sm:text-[16px] leading-relaxed font-medium overflow-y-auto"
             style={{ minHeight: '24px', maxHeight: '200px' }}
             disabled={isLoading}
             rows={1}
           />
           
-          <div className="flex items-end sm:items-center justify-between w-full mt-2 pt-1">
+          <div ref={panelRef} className="flex items-end sm:items-center justify-between w-full mt-2 pt-1">
             {/* Left side tools */}
             <div className="flex items-center gap-1 sm:gap-2 text-gray-500 dark:text-neutral-400">
-              <div className="relative shrink-0" ref={sourcesRef}>
+              <div className="relative shrink-0">
                 <input 
                   type="file" 
                   ref={fileInputRef} 
@@ -1256,85 +1221,44 @@ ${msg.content}`).join('\n\n---\n\n')}
                   multiple 
                   onChange={handleFileUpload} 
                 />
-                <button 
-                  onClick={() => setSourcesOpen(!sourcesOpen)}
-                  className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-200 dark:bg-neutral-700/60 dark:hover:bg-neutral-700/60 text-gray-700 dark:text-neutral-300 transition-colors"
-                  title="Add files"
-                >
-                  <Plus className="w-5 h-5" />
-                </button>
-
-                {/* Sources Dropdown */}
-                {sourcesOpen && (
-                  <div className="absolute bottom-full left-0 mb-2 w-[280px] bg-white dark:bg-neutral-900 rounded-xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-gray-100 dark:border-neutral-800 py-2 z-50 text-[14px] max-h-[60vh] overflow-y-auto">
-                    <div className="px-1 py-1 border-b border-gray-100 dark:border-neutral-800 mb-1">
-                      <button 
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          fileInputRef.current?.click();
-                        }}
-                        className="w-full flex items-center gap-3 px-3 py-2 hover:bg-gray-50 dark:bg-neutral-800 rounded-lg text-gray-800 dark:text-neutral-200 font-medium"
-                      >
-                        <Plus className="w-[18px] h-[18px] text-gray-500 dark:text-neutral-400" /> Upload files
-                      </button>
-                      <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleTag('iManage'); }} className={getDropdownSourceClass('iManage', 'justify-between')}>
-                        <div className="flex items-center gap-3">
-                          <div className="w-[18px] h-[18px] bg-blue-600 rounded-full flex items-center justify-center text-[10px] text-white font-bold">m</div>
-                          Add from iManage
-                        </div>
-                        {selectedTags.includes('iManage') && <Check className="w-4 h-4 text-gray-900 dark:text-neutral-100" />}
-                      </button>
-                      <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); setIsVaultModalOpen(true); setSourcesOpen(false); }} className="w-full flex items-center justify-between px-3 py-2 hover:bg-gray-50 dark:bg-neutral-800 rounded-lg text-gray-800 dark:text-neutral-200 font-medium transition-colors">
-                        <div className="flex items-center gap-3"><Folder className="w-[18px] h-[18px] text-gray-500 dark:text-neutral-400" /> Add from Vault project</div>
-                        <ChevronRight className="w-[18px] h-[18px] text-gray-400 dark:text-neutral-500" />
-                      </button>
-                      <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); setIsKbModalOpen(true); setSourcesOpen(false); }} className="w-full flex items-center justify-between px-3 py-2 hover:bg-gray-50 dark:bg-neutral-800 rounded-lg text-gray-800 dark:text-neutral-200 font-medium transition-colors">
-                        <div className="flex items-center gap-3"><FileText className="w-[18px] h-[18px] text-gray-500 dark:text-neutral-400" /> Add from Knowledge base</div>
-                        <ChevronRight className="w-[18px] h-[18px] text-gray-400 dark:text-neutral-500" />
-                      </button>
-                    </div>
-                    <div className="px-4 py-2 text-[12px] font-semibold text-gray-500 dark:text-neutral-400 mb-0.5">Sources</div>
-                    <div className="px-1">
-                      <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleTag('Legal Advisories'); }} className={getDropdownSourceClass('Legal Advisories', 'justify-between')}>
-                        <div className="flex items-center gap-3">
-                          <div className="w-[18px] h-[18px] bg-red-600 rounded-full flex items-center justify-center"><div className="w-2 h-2 bg-white dark:bg-neutral-900 rounded-full"></div></div>
-                          Legal Advisories
-                        </div>
-                        {selectedTags.includes('Legal Advisories') && <Check className="w-4 h-4 text-gray-900 dark:text-neutral-100" />}
-                      </button>
-                      <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleTag('Web search'); }} className={getDropdownSourceClass('Web search', 'justify-between')}>
-                        <div className="flex items-center gap-3">
-                          <Globe className="w-[18px] h-[18px] text-blue-500" /> Web search
-                        </div>
-                        {selectedTags.includes('Web search') && <Check className="w-4 h-4 text-gray-900 dark:text-neutral-100" />}
-                      </button>
-                      <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleTag('EDGAR'); }} className={getDropdownSourceClass('EDGAR', 'justify-between')}>
-                        <div className="flex items-center gap-3">
-                          <Building2 className="w-[18px] h-[18px] text-gray-500 dark:text-neutral-400" /> EDGAR
-                        </div>
-                        {selectedTags.includes('EDGAR') && <Check className="w-4 h-4 text-gray-900 dark:text-neutral-100" />}
-                      </button>
-                    </div>
-
-                    <div className="sm:hidden px-1 border-t border-gray-100 dark:border-neutral-800 mt-1 pt-1">
-                      <div className="px-4 py-2 text-[12px] font-semibold text-gray-500 dark:text-neutral-400 mb-0.5">Actions</div>
-                      {chatHistory.length === 0 && (
-                        <button onClick={(e) => { e.preventDefault(); e.stopPropagation(); setIsDeepResearch(!isDeepResearch); setSourcesOpen(false); }} className="w-full flex items-center justify-between px-3 py-2 hover:bg-gray-50 dark:bg-neutral-800 rounded-lg text-gray-800 dark:text-neutral-200 font-medium transition-colors">
-                          <div className="flex items-center gap-3"><Activity className={`w-[18px] h-[18px] ${isDeepResearch ? 'text-blue-600' : 'text-gray-500 dark:text-neutral-400'}`} /> <span className={isDeepResearch ? 'text-blue-600' : ''}>Deep research</span></div>
-                          {isDeepResearch && <Check className="w-[18px] h-[18px] text-blue-600" />}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
+                <button onClick={()=>setPanel(panel==="add"?"":"add")} title="Add" aria-label="Add" aria-expanded={panel==="add"} className="chat-style"><Plus size={18}/></button>
               </div>
-
-
+              {panel==="add"&&<div className="chat-pop add-menu">
+                 <button onClick={()=>{setPanel("");fileInputRef.current?.click()}}><Paperclip size={16}/>Attach files</button>
+                 <button onClick={()=>{highlightApp(0);setPanel("apps");textareaRef.current?.focus()}}><AppsIcon size={16}/>Choose app</button>
+                 <button onClick={()=>{setPanel("");display("skills")}}><Sparkles size={16}/>Skills</button>
+                 <button onClick={()=>{setPanel("");toggleVoiceMode()}}><AudioLines size={16}/>Voice assistant</button>
+              </div>}
+              {panel==="apps" && <AppPicker query={mention?.[1]||""} active={activeApp} tools={name=>{setPanel("");display(name)}} choose={pickApp} close={()=>setPanel("")}/>}
+              <button title="Matter name" className="matter-btn" aria-expanded={panel==="matter"} onClick={()=>{setPanel(panel==="matter"?"":"matter")}}><Folder size={16}/><span>{matter.trim()||client.trim()||"Select matter"}</span><ChevronDown size={13}/></button>
+              {panel==="matter" && <form className="chat-pop" onSubmit={e=>{
+                e.preventDefault();const data=new FormData(e.currentTarget);
+                const labels={client:String(data.get("client")).trim(),matter:String(data.get("matter")).trim()};
+                setClient(labels.client);setMatter(labels.matter);
+                if(currentHistoryId&&!isIncognito)updateChat(currentHistoryId,labels);
+                setPanel("");
+              }}>
+                <label>Matter name<input name="matter" autoFocus defaultValue={matter} maxLength={100} list="known-matters" placeholder="Enter a matter name"/></label>
+                <label>Client<input name="client" defaultValue={client} maxLength={80} list="known-clients" placeholder="Client or organization"/></label>
+                {(["client","matter"] as const).map(key=><datalist id={"known-"+key+"s"} key={key}>{[...new Set(getHistory().map(t=>t[key]).filter(Boolean))].map(n=><option value={n} key={n}/>)}</datalist>)}
+                <small>Client is a local label. Matter name is included in your next messages.</small>
+                <button type="button" onClick={e=>{const form=e.currentTarget.form!;form.querySelectorAll("input").forEach(i=>i.value="")}}>Clear</button><button>Done</button>
+              </form>}
+              {panel==="format" && <div className="chat-pop right-0">
+                {mode==="Standard" && suggest(prompt) && <small>Suggested mode · {suggest(prompt)}</small>}
+                <label>Working mode<select value={mode} onChange={e=>{if(e.target.value==="Tasker"){window.dispatchEvent(new CustomEvent("navigate",{detail:"tasker"}));return}
+                  if(!exitPrivate())return
+                  setMode(e.target.value);web(e.target.value==="Deep research")
+                  if(e.target.value==="Local only"){setIsIncognito(true);try{sessionStorage.removeItem(draftKey)}catch{}}}}>{["Standard","Quick answer","Deep research","Draft","Review","Compare","Ask my files","Tasker","Local only"].map(m=><option value={m} key={m}>{m==="Local only"?"Private · local only":m}</option>)}</select></label>
+                <button disabled={["Local only","Ask my files","Deep research"].includes(mode)} aria-pressed={useWeb} onClick={()=>web(!useWeb)}>Web sources {useWeb?"on":"off"}</button>
+                <small>Web search may send queries derived from this chat to a search provider.</small><hr/>Response style
+                {["","Concise","Detailed","Checklist"].map(v=><button key={v} aria-pressed={format===v} onClick={()=>{setFormat(v);setPanel("")}}>{v||"Default"}</button>)}
+              </div>}
             </div>
 
             {/* Right side tools */}
             <div className="flex items-center justify-end gap-1.5 shrink-0">
+              <button className="chat-style" title="Response style" aria-pressed={!!format} onClick={()=>{setPanel(panel==="format"?"":"format")}}><SlidersHorizontal size={16}/></button>
               <button 
                 type="button" 
                 onClick={toggleRecording}
@@ -1344,31 +1268,10 @@ ${msg.content}`).join('\n\n---\n\n')}
                 <Mic className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
               </button>
               <button 
-                type="button" 
-                onClick={toggleVoiceMode}
-                className={`w-8 h-8 sm:w-9 sm:h-9 ${isVoiceMode ? 'bg-gradient-to-br from-red-500 via-yellow-400 to-green-500 animate-pulse shadow-lg' : 'hover:bg-gray-200 dark:bg-neutral-700/60 dark:hover:bg-neutral-700/60 text-gray-700 dark:text-neutral-300'} rounded-full flex items-center justify-center transition-all hover:scale-110 active:scale-95`}
-                title="Voice assistant mode"
-              >
-                <AudioLines className={`w-4 h-4 sm:w-4.5 sm:h-4.5 ${isVoiceMode ? 'text-white' : ''}`} />
-              </button>
-              <button 
                 onClick={handleAskLegalAdvisories}
                 disabled={isLoading || (!prompt.trim() && uploadedFiles.length === 0)}
-                className="flex items-center justify-center gap-1 bg-black dark:bg-white text-white dark:text-black px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-[13px] font-semibold hover:bg-gray-800 dark:hover:bg-gray-200 transition-all shadow-[0_2px_8px_rgba(0,0,0,0.12)] hover:shadow-md hover:-translate-y-[1px] active:translate-y-[1px] active:scale-[0.98] disabled:opacity-50 ml-1"
-              >
-                {isLoading ? (
-                  <div className="relative w-4 h-4 flex items-center justify-center shrink-0">
-                    <div className="absolute inset-0 bg-gradient-to-br from-red-500 via-yellow-400 to-green-500 rounded-full animate-spin"></div>
-                    <div className="absolute w-2 h-2 bg-white dark:bg-neutral-900/80 rounded-full blur-[1px]"></div>
-                  </div>
-                ) : (
-                  <div className="relative w-4 h-4 flex items-center justify-center shrink-0">
-                    <div className="absolute inset-0 bg-gradient-to-br from-red-500 via-yellow-400 to-green-500 rounded-full animate-ping opacity-30"></div>
-                    <div className="absolute w-3 h-3 bg-gradient-to-br from-red-500 via-yellow-400 to-green-500 rounded-full animate-pulse shadow-[0_0_10px_rgba(234,179,8,0.6)]"></div>
-                    <div className="absolute w-2 h-2 bg-white dark:bg-neutral-900/80 rounded-full blur-[1px]"></div>
-                  </div>
-                )}
-                <span className="hidden sm:inline">Ask</span>
+                aria-label="Send message" className="chat-send">
+                {isLoading?<Busy className="animate-spin" size={17}/>:<SendArrow size={19}/>}
               </button>
             </div>
           </div>
@@ -1393,112 +1296,7 @@ ${msg.content}`).join('\n\n---\n\n')}
             </div>
           </div>
         )}
-        {/* Selected Sources Segmented Controls */}
-        {chatHistory.length === 0 && (
-          <>
-            <div className="hidden sm:flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 mt-4 sm:mt-5 text-[11px] sm:text-[12px]">
-              <button type="button" onClick={(e) => { e.preventDefault(); toggleTag('iManage'); }} className={getTagClass('iManage')}>
-                <div className="w-3.5 h-3.5 bg-blue-600 rounded-sm flex items-center justify-center text-[9px] text-white font-bold">m</div>
-                iManage {getTagSuffix('iManage')}
-              </button>
-              <button type="button" onClick={(e) => { e.preventDefault(); toggleTag('Legal Advisories'); }} className={getTagClass('Legal Advisories')}>
-                <div className="w-3.5 h-3.5 bg-red-600 rounded-sm flex items-center justify-center"><div className="w-1.5 h-1.5 bg-white dark:bg-neutral-900 rounded-full"></div></div>
-                Legal Advisories {getTagSuffix('Legal Advisories')}
-              </button>
-              <button type="button" onClick={(e) => { e.preventDefault(); toggleTag('Web search'); }} className={getTagClass('Web search')}>
-                <Globe className="w-3.5 h-3.5 text-blue-500" />
-                Web search {getTagSuffix('Web search')}
-              </button>
-              <button type="button" onClick={(e) => { e.preventDefault(); toggleTag('EDGAR'); }} className={getTagClass('EDGAR')}>
-                <Building2 className="w-3.5 h-3.5 text-gray-500 dark:text-neutral-400" />
-                EDGAR {getTagSuffix('EDGAR')}
-              </button>
-              {selectedTags.filter(t => t.startsWith('Vault project:')).map(t => (
-                <button key={t} onClick={() => toggleTag(t)} className={getTagClass(t)}>
-                  <Folder className="w-3.5 h-3.5 text-gray-500 dark:text-neutral-400" />
-                  {t.replace('Vault project: ', '')} {getTagSuffix(t)}
-                </button>
-              ))}
-              {selectedTags.filter(t => t.startsWith('Knowledge base:')).map(t => (
-                <button key={t} onClick={() => toggleTag(t)} className={getTagClass(t)}>
-                  <FileText className="w-3.5 h-3.5 text-gray-500 dark:text-neutral-400" />
-                  {t.replace('Knowledge base: ', '')} {getTagSuffix(t)}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
 
-        {/* Empty placeholder to keep chat input at bottom when history is empty */}
-        {chatHistory.length === 0 && (
-          <div className="flex-1" />
-        )}
-
-        {/* Vault Modal */}
-        {isVaultModalOpen && (
-          <div className="fixed inset-0 bg-black/20 flex items-center justify-center z-[100]">
-            <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl w-[min(400px,calc(100vw-2rem))] overflow-hidden flex flex-col">
-              <div className="px-4 py-3 border-b flex items-center justify-between">
-                <h3 className="font-semibold text-gray-800 dark:text-neutral-200">Select Vault Project</h3>
-                <button onClick={() => setIsVaultModalOpen(false)} className="text-gray-400 dark:text-neutral-500 hover:text-gray-600 dark:text-neutral-400">
-                  <Plus className="w-5 h-5 rotate-45" />
-                </button>
-              </div>
-              <div className="p-2 max-h-[300px] overflow-y-auto">
-                {['Project Alpha (M&A)', 'Project Horizon (IP)', 'Project Phoenix (Litigation)', 'Project Titan (Compliance)'].map(proj => (
-                  <button 
-                    key={proj}
-                    onClick={() => { 
-                      if (!selectedTags.includes(`Vault project: ${proj}`)) {
-                        setSelectedTags(prev => [...prev, `Vault project: ${proj}`]);
-                      }
-                      setIsVaultModalOpen(false); 
-                    }}
-                    className="w-full flex items-center justify-between text-left px-3 py-2.5 hover:bg-gray-50 dark:bg-neutral-800 rounded-lg text-gray-700 dark:text-neutral-300 font-medium transition-colors"
-                  >
-                    <div className="flex items-center gap-3">
-                      <Folder className="w-[18px] h-[18px] text-gray-400 dark:text-neutral-500" />
-                      {proj}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Knowledge Base Modal */}
-        {isKbModalOpen && (
-          <div className="fixed inset-0 bg-black/20 flex items-center justify-center z-[100]">
-            <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl w-[min(400px,calc(100vw-2rem))] overflow-hidden flex flex-col">
-              <div className="px-4 py-3 border-b flex items-center justify-between">
-                <h3 className="font-semibold text-gray-800 dark:text-neutral-200">Select Knowledge Base</h3>
-                <button onClick={() => setIsKbModalOpen(false)} className="text-gray-400 dark:text-neutral-500 hover:text-gray-600 dark:text-neutral-400">
-                  <Plus className="w-5 h-5 rotate-45" />
-                </button>
-              </div>
-              <div className="p-2 max-h-[300px] overflow-y-auto">
-                {['Contracts Playbook', 'Employment Law Guidelines', 'Tax Regulations 2024', 'Corporate Governance Memos'].map(kb => (
-                  <button 
-                    key={kb}
-                    onClick={() => { 
-                      if (!selectedTags.includes(`Knowledge base: ${kb}`)) {
-                        setSelectedTags(prev => [...prev, `Knowledge base: ${kb}`]);
-                      }
-                      setIsKbModalOpen(false); 
-                    }}
-                    className="w-full flex items-center justify-between text-left px-3 py-2.5 hover:bg-gray-50 dark:bg-neutral-800 rounded-lg text-gray-700 dark:text-neutral-300 font-medium transition-colors"
-                  >
-                    <div className="flex items-center gap-3">
-                      <FileText className="w-[18px] h-[18px] text-gray-400 dark:text-neutral-500" />
-                      {kb}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
       </div>
       {/* End of Left Pane (Advisory Chat Container) */}
       </div>
@@ -1517,11 +1315,12 @@ ${msg.content}`).join('\n\n---\n\n')}
       {/* Right Pane: Document Studio Panel (Split-Screen) */}
       {isStudioOpen && activeStudioDoc && (
         <div 
-          style={typeof window !== 'undefined' && window.innerWidth >= 1024 ? { width: `calc(${100 - splitRatio}% - 4px)` } : undefined}
-          className="fixed inset-0 z-40 lg:relative lg:inset-auto w-full h-full shrink-0 border-t lg:border-t-0 lg:border-l border-neutral-200 dark:border-neutral-800 shadow-2xl overflow-hidden"
+          style={{ width: `calc(${100 - splitRatio}% - 4px)` }}
+          className="studio-host fixed inset-0 z-40 lg:relative lg:inset-auto w-full h-full shrink-0 border-t lg:border-t-0 lg:border-l border-neutral-200 dark:border-neutral-800 shadow-2xl overflow-hidden"
         >
           <DocumentStudioPanel
-            document={activeStudioDoc}
+            key={activeStudioDoc.id} document={activeStudioDoc}
+            rename={title=>setActiveStudioDoc(prev=>prev?{...prev,title}:null)}
             isOpen={isStudioOpen}
             onClose={() => setIsStudioOpen(false)}
             onUpdateContent={(newContent) => {
@@ -1577,9 +1376,9 @@ ${msg.content}`).join('\n\n---\n\n')}
                      transition={{ delay: 0.2 }}
                      className="text-lg text-gray-500 dark:text-neutral-400 font-medium"
                    >
-                     {voiceStatus || (voiceState === 'listening' ? 'Listening... Speak in English or Hinglish' :
+                     {voiceState === 'listening' ? 'Listening... Speak in English or Hinglish' :
                       voiceState === 'speaking' ? 'Speaking...' :
-                      voiceState === 'error' ? 'An error occurred' : 'Tap to speak')}
+                      voiceState === 'error' ? 'An error occurred' : 'Tap to speak'}
                    </motion.p>
                 </div>
 
@@ -1603,9 +1402,7 @@ ${msg.content}`).join('\n\n---\n\n')}
                   <motion.button 
                     whileHover={{ scale: 1.05 }}
                     whileTap={{ scale: 0.95 }}
-                    onClick={toggleVoiceMode}
-                    aria-label="Stop voice assistant"
-                    title="Tap to stop"
+                    onClick={toggleVoiceMode} aria-label="End voice session"
                     className={`relative z-10 w-28 h-28 rounded-full flex items-center justify-center text-white shadow-2xl transition-all duration-500 ${
                       voiceState === 'error' ? 'bg-red-500' :
                       'bg-black/90 backdrop-blur-xl border border-white/10'
@@ -1638,26 +1435,26 @@ ${msg.content}`).join('\n\n---\n\n')}
                 <div className="text-center min-h-[120px] w-full max-w-xl px-6">
                    <AnimatePresence mode="wait">
                      <motion.p 
-                       key={lastQuestion || prompt || 'empty'}
+                       key={prompt || 'empty'}
                        initial={{ opacity: 0, y: 10 }}
                        animate={{ opacity: 1, y: 0 }}
                        exit={{ opacity: 0, y: -10 }}
                        className="text-2xl sm:text-3xl text-gray-800 dark:text-neutral-200 font-medium leading-tight tracking-tight"
                      >
-                       {lastQuestion || prompt || (voiceState === 'listening' ? "..." : "")}
+                       {prompt || (voiceState === 'listening' ? "..." : "")}
                      </motion.p>
                    </AnimatePresence>
                    
                    <AnimatePresence>
-                     {(lastAnswer || (voiceState === 'speaking' && chatHistory.length > 0 && chatHistory[chatHistory.length - 1].role === 'model')) && (
+                     {voiceState === 'speaking' && chatHistory.length > 0 && chatHistory[chatHistory.length - 1].role === 'model' && (
                         <motion.div 
                           initial={{ opacity: 0, y: 10 }}
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: -10 }}
                           className="mt-6 p-6 bg-white dark:bg-neutral-900/50 rounded-2xl border border-gray-200 dark:border-neutral-800/50 backdrop-blur-sm shadow-sm"
                         >
-                          <p className="text-lg text-gray-600 dark:text-neutral-400 leading-relaxed max-h-48 overflow-y-auto">
-                            {(lastAnswer || chatHistory[chatHistory.length - 1]?.content || '').replace(/[#*_]/g, '')}
+                          <p className="text-lg text-gray-600 dark:text-neutral-400 line-clamp-3 leading-relaxed">
+                            {chatHistory[chatHistory.length - 1].content.replace(/[#*_]/g, '')}
                           </p>
                         </motion.div>
                      )}

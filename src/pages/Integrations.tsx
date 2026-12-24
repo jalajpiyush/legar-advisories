@@ -113,6 +113,7 @@ export function Integrations({
           "DTEND:" + stamp(end),
           "SUMMARY:" + escapeICS(title),
           "DESCRIPTION:" + escapeICS(body),
+          "BEGIN:VALARM","TRIGGER:-PT1H","ACTION:DISPLAY","DESCRIPTION:Court or calendar reminder","END:VALARM",
           "END:VEVENT",
           "END:VCALENDAR",
           "",

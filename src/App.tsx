@@ -1,6 +1,13 @@
-import {setHistoryScope} from "./lib/history";
+import {Tasker,TaskBell} from "./pages/Tasker"
+import {Practice,pages} from "./pages/Practice"
+import "./pages/chat.css"
+import "./pages/workspace-polish.css"
+import "./pages/simple-chat.css"
+
+import {DeadlineWatch} from './pages/DeadlineDesk'
+import {Search as SearchIcon} from 'lucide-react'
+import {getHistoryItem,setHistoryScope} from "./lib/history";
 import {getActiveWorkspace} from "./lib/workspaces";
-import {pullSettingsFromCloud,pullWorkspacesFromCloud,claimCloudOwnership} from "./lib/cloudStore";
 import {WorkspaceFiles} from "./pages/WorkspaceFiles";
 import {DeadlineDesk} from "./pages/DeadlineDesk";
 import "./pages/desk.css";
@@ -8,34 +15,15 @@ import {Blocks as BlocksIcon} from "lucide-react";
 import {History as ChatClock} from "lucide-react";
 import React, { useState } from 'react';
 import { Sidebar, PageId } from './components/Sidebar';
-import { Cases } from './pages/Cases';
-import { LegalResearch } from './pages/LegalResearch';
-import { Generator } from './pages/Generator';
 
-import { Dashboard } from './pages/Dashboard';
-import { LegalChat } from './pages/LegalChat';
-import { ContractReview } from './pages/ContractReview';
-import { Settings } from './pages/Settings';
-import { Billing } from './pages/Billing';
 import {PublicFrame} from "./pages/SiteMenu";
 import {resource} from "./pages/Resources";
 import { Landing } from './pages/Landing';
 
-import { DocumentAnalysis } from './pages/DocumentAnalysis';
-import { History } from './pages/History';
-import { Workflows } from './pages/Workflows';
-import { Guidance } from './pages/Guidance';
-import { Help } from './pages/Help';
 
-import { Create } from './pages/Create';
-import { SharedThreads } from './pages/SharedThreads';
-import { Tips } from './pages/Tips';
-import { Options } from './pages/Options';
 import { ContactSales } from './pages/ContactSales';
 import { Terms, Privacy, Disclaimer } from './pages/LegalPages';
 import { CookieBanner } from './components/Footer';
-import { AnnouncementPopup } from './components/AnnouncementPopup';
-import { PlanPopups } from './components/PlanPopups';
 
 import { updatePageSEO } from './lib/seo';
 import { startAnalytics, auth, logout, onAuthStateChanged, User } from './lib/auth';
@@ -45,7 +33,24 @@ import Hammer from 'hammerjs';
 import { CommandPalette } from './components/CommandPalette';
 
 import {Integrations,IntegrationDialog} from './pages/Integrations'
-const workspaceRoutes = new Set(["vault","vault-statements","vault-delta","vault-supply","library","history","shared-threads","workflows","guidance","knowledge","help","compliance","cases","create","generator","tips","options"]);
+const DocumentDesk = React.lazy(async()=>({default:(await import('./pages/DocumentDesk')).DocumentDesk}));
+const Cases = React.lazy(async()=>({default:(await import('./pages/Cases')).Cases}));
+const LegalResearch = React.lazy(async()=>({default:(await import('./pages/LegalResearch')).LegalResearch}));
+const Generator = React.lazy(async()=>({default:(await import('./pages/Generator')).Generator}));
+const Dashboard = React.lazy(async()=>({default:(await import('./pages/Dashboard')).Dashboard}));
+const Billing = React.lazy(async()=>({default:(await import('./pages/Billing')).Billing}));
+const DocumentAnalysis = React.lazy(async()=>({default:(await import('./pages/DocumentAnalysis')).DocumentAnalysis}));
+const History = React.lazy(async()=>({default:(await import('./pages/History')).History}));
+const Workflows = React.lazy(async()=>({default:(await import('./pages/Workflows')).Workflows}));
+const Guidance = React.lazy(async()=>({default:(await import('./pages/Guidance')).Guidance}));
+const Help = React.lazy(async()=>({default:(await import('./pages/Help')).Help}));
+const Create = React.lazy(async()=>({default:(await import('./pages/Create')).Create}));
+const SharedThreads = React.lazy(async()=>({default:(await import('./pages/SharedThreads')).SharedThreads}));
+const Tips = React.lazy(async()=>({default:(await import('./pages/Tips')).Tips}));
+const Options = React.lazy(async()=>({default:(await import('./pages/Options')).Options}));
+
+const Admin=React.lazy(async()=>({default:(await import('./pages/Admin')).Admin}))
+const workspaceRoutes = new Set([...Object.keys(pages),"tasker","workflowtemplates","admin","desk" ,"vault","vault-statements","vault-delta","vault-supply","library","history","shared-threads","workflows","guidance","knowledge","help","compliance","cases","create","generator","tips","options"]);
 export default function App() {
  const [draft,setDraft]=useState<{title:string,content:string,tool?:number;when?:string}|undefined>(undefined)
 
@@ -101,6 +106,13 @@ export default function App() {
     }
   }, []);
 
+  const [,refreshTitle]=useState(0);
+  React.useEffect(()=>{
+    const refresh=()=>refreshTitle(n=>n+1);
+    window.addEventListener("history-updated",refresh);
+    return ()=>window.removeEventListener("history-updated",refresh);
+  },[]);
+  const [caseTarget,targetCase]=useState<string>()
   const [currentChatId, setCurrentChatId] = useState<string | null>(() => localStorage.getItem("currentChatId"));
 
   React.useEffect(() => {
@@ -131,6 +143,9 @@ export default function App() {
     }
   }, [currentPage]);
 
+  const [chatBar,mountBar]=useState<HTMLDivElement|null>(null)
+  const [compareMode,setCompareMode]=useState(false)
+  const [deskQuery,setDeskQuery]=useState("")
   const [isSidebarOpen, setIsSidebarOpen] = useState(typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [workspace,setWorkspace]=useState(()=>getActiveWorkspace().id);
@@ -256,7 +271,7 @@ export default function App() {
   React.useEffect(() => {
     const handleNavigate = (e: any) => {
       const page = typeof e.detail === "string" ? e.detail : e.detail.page;
-      if(e.detail?.fresh)setCurrentChatId(null);
+      setCompareMode(!!e.detail?.compare);setDeskQuery("");targetCase(e.detail?.caseId);if(e.detail?.fresh)setCurrentChatId(null);
       if(page==="integrations" && e.detail.draft){setDraft(e.detail.draft);return}
       if (page === 'appearance') {
         localStorage.setItem("legal_advisories_settings_tab", "appearance");
@@ -269,7 +284,7 @@ export default function App() {
     
     // Initialize theme
     const applySavedTheme = () => {
-      const theme = localStorage.getItem("legal_advisories_theme") || "Light";
+      const theme = localStorage.getItem("legal_advisories_theme") || "Dark";
       if (theme === "Dark") {
         document.documentElement.classList.add("dark");
       } else if (theme === "Light") {
@@ -324,9 +339,9 @@ export default function App() {
   React.useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setHistoryScope(user?.uid,getActiveWorkspace().id);
-      if(user){void (async()=>{await pullSettingsFromCloud();await pullWorkspacesFromCloud();await claimCloudOwnership();})();}
       setCurrentUser(user);
-      if (user && currentPage === "landing" && !resource && !location.hash) {
+      if(!user&&currentPage==="admin"){location.replace("/login?next=admin");return}
+      if (user && currentPage === "landing"  && !resource && !location.hash) {
         setCurrentPage("dashboard");
       } else if (!user && currentPage !== "integrations" && currentPage !== "landing" && currentPage !== "contact-sales" && currentPage !== "terms" && currentPage !== "privacy" && currentPage !== "disclaimer") {
         setCurrentPage("landing");
@@ -335,7 +350,18 @@ export default function App() {
     return () => unsubscribe();
   }, [currentPage]);
 
-  if(currentPage==="landing")return <><Landing onEnter={()=>setCurrentPage("dashboard")}/><AnnouncementPopup/></>
+  React.useEffect(()=>{if(currentPage!=="desk"){setCompareMode(false);setDeskQuery("")}},[currentPage])
+  const [gate,gateState]=React.useState({uid:"",message:""})
+  React.useEffect(()=>{
+    if(!import.meta.env.PROD||!currentUser)return
+    const controller=new AbortController()
+    currentUser.getIdToken().then(token=>fetch("/api/session",{headers:{Authorization:"Bearer "+token},signal:controller.signal})).then(async res=>{
+      const allowed=res.ok&&(await res.json()).allowed===true
+      if(!controller.signal.aborted)gateState({uid:currentUser.uid,message:allowed?"":res.status===403?"This workspace is invite-only. Ask your administrator for access.":"Could not verify your access. Please sign in again."})
+    }).catch(()=>{if(!controller.signal.aborted)gateState({uid:currentUser.uid,message:"Connection unavailable. Please retry."})})
+    return ()=>controller.abort()
+  },[currentUser])
+  if(currentPage==="landing")return <Landing onEnter={()=>setCurrentPage("dashboard")}/>
   const home=()=>location.assign("/")
   if(currentPage==="integrations")return <PublicFrame><Integrations back={home}/></PublicFrame>
   if(currentPage==="contact-sales")return <PublicFrame><ContactSales onBack={home}/></PublicFrame>
@@ -344,12 +370,16 @@ export default function App() {
   if(currentPage==="disclaimer")return <PublicFrame><Disclaimer onBack={home}/></PublicFrame>
 
   if(!currentUser)return <div role="status" className="grid h-dvh place-items-center">Opening workspace…</div>;
+  if(import.meta.env.PROD&&(gate.uid!==currentUser.uid||gate.message))return <main className="grid min-h-dvh place-items-center bg-neutral-950 text-stone-100 p-6"><section className="max-w-md space-y-5"><h1 className="text-2xl">Legal Advisories</h1><p role="status">{gate.uid!==currentUser.uid?"Checking access…":gate.message}</p><button className="underline mr-6" onClick={()=>location.reload()}>Retry</button><button onClick={()=>logout()}>Sign out</button></section></main>
   const scope=JSON.stringify([currentUser.uid,workspace,currentPage.split("-")[0]]);
+  const currentTitle=currentPage==="dashboard"&&currentChatId?getHistoryItem(currentChatId)?.title:null;
+  const find=(query:string)=>{setCompareMode(false);setDeskQuery(query);setCurrentPage("desk");if(window.innerWidth<768)setIsSidebarOpen(false)}
   const renderPage = () => {
+    if(Object.hasOwn(pages,currentPage))return <Practice key={scope} scope={scope} page={currentPage as keyof typeof pages} go={setCurrentPage}/>;
     switch (currentPage) {
       case "dashboard":
         return (
-          <Dashboard 
+          <Dashboard workspace={workspace} bar={chatBar} 
             currentChatId={currentChatId} 
             onChatIdChange={setCurrentChatId} 
             user={currentUser} 
@@ -366,6 +396,7 @@ export default function App() {
         return <History onResume={(id) => { setCurrentChatId(id); setCurrentPage("dashboard"); }} />;
       case "shared-threads":
         return <SharedThreads />;
+      case "workflowtemplates": return <Workflows key="templates" templates scope={JSON.stringify([currentUser.uid,workspace,"workflows"])}/>;
       case "workflows":
         return <Workflows key={scope} scope={scope}/>;
       case "billing":
@@ -377,7 +408,10 @@ export default function App() {
         return <Help />;
       case "research": return <LegalResearch key={scope} scope={scope}/>;
       case "compliance": return <DeadlineDesk key={scope} scope={scope}/>;
-      case "cases": return <Cases />;
+      case "admin":return <Admin/>;
+      case "tasker": return <Tasker go={setCurrentPage}/>;
+      case "desk": return <DocumentDesk compareMode={compareMode} initialQuery={deskQuery} uid={currentUser.uid} workspace={workspace} resume={id=>{setCurrentChatId(id);setCurrentPage("dashboard")}}/>;
+      case "cases": return <Cases target={caseTarget} />;
       case "create":
         return <Create />;
       case "generator":
@@ -402,26 +436,31 @@ export default function App() {
   };
 
   const getPageTitle = () => {
+    if(Object.hasOwn(pages,currentPage))return pages[currentPage as keyof typeof pages];
     switch (currentPage) {
       case "dashboard": return "Assistant";
       case "vault": return "Vault";
       case "vault-statements": return "Vault";
       case "vault-delta": return "Vault";
       case "vault-supply": return "Vault";
+      case "workflowtemplates": return "Workflow templates";
       case "workflows": return "Workflows";
       case "billing": return "Billing & Subscriptions";
       case "history": return "History";
       case "shared-threads": return "Share a chat";
-      case "library": return "Library";
+      case "library": return "Documents";
       case "document-analysis": return "Document Analysis";
       case "knowledge": return "Knowledge Bases";
       case "guidance": return "Guidance";
       case "help": return "Help & Support";
       case "research": return "AI Legal Research";
-      case "cases": return "My Cases";
-      case "compliance": return "Compliance Manager";
+      case "admin":return "Administration";
+      case "tasker":return "Tasker";
+      case "desk":return "Document desk";
+      case "cases": return "Matters";
+      case "compliance": return "Court deadlines";
       case "generator": return "Contract Generator";
-      case "create": return "Create New";
+      case "create": return "Templates";
       case "tips": return "Tips";
       case "options": return "Settings";
       default: return "Legal Advisories";
@@ -429,7 +468,7 @@ export default function App() {
   };
 
   return (
-    <div data-chat={currentPage==="dashboard"} className="flex h-[100dvh] bg-[#F9F9FA] dark:bg-neutral-950 text-gray-900 dark:text-neutral-100 overflow-hidden font-sans selection:bg-blue-100 selection:text-blue-900" style={{ perspective: '1200px' }}>
+    <div data-chat="true" className={"flex h-[100dvh] bg-[#F9F9FA] dark:bg-neutral-950 text-gray-900 dark:text-neutral-100 overflow-hidden font-sans selection:bg-blue-100 selection:text-blue-900"} style={{ perspective: '1200px' }}>
       <Sidebar 
         currentPage={currentPage} 
         onPageChange={setCurrentPage}
@@ -447,11 +486,18 @@ export default function App() {
         className={`flex-1 flex flex-col min-w-0 bg-white dark:bg-neutral-950 relative overflow-hidden shadow-[-4px_0_24px_rgb(0,0,0,0.02)] dark:shadow-none border-l dark:border-neutral-800 border-transparent transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] transform-origin-bottom ${is3DMode ? 'scale-[0.93] -translate-y-4 rotate-x-[4deg] rounded-[2rem] shadow-2xl overflow-visible ring-1 ring-gray-200 dark:ring-neutral-800' : ''}`}
         style={{ transformStyle: 'preserve-3d' }}
       >
+        <TaskBell key={currentUser.uid} open={()=>setCurrentPage("tasker")}/>
+        <DeadlineWatch key={workspace+currentUser.uid} scope={JSON.stringify([currentUser.uid,workspace,"compliance"])}/>
         <div className="workspace-top">
-          <button aria-label="Toggle navigation" onClick={()=>setIsSidebarOpen(!isSidebarOpen)}><Menu size={17}/></button>
-          <span>{currentPage==="dashboard" ? "✦  Legal Advisories" : getPageTitle()}</span>
-          {currentPage==="dashboard" && <button title="Chat history" onClick={()=>setCurrentPage("history")}><ChatClock size={17}/></button>}
-          <button onClick={()=>currentPage==="dashboard"?window.dispatchEvent(new Event("chat-apps")):setDraft({title:"",content:""})}><BlocksIcon size={16}/> Apps</button>
+          <button aria-label="Toggle navigation" aria-expanded={isSidebarOpen} onClick={()=>setIsSidebarOpen(!isSidebarOpen)}><Menu size={17}/></button>
+          <span title={currentTitle||undefined}>{currentPage==="dashboard" ? currentTitle||"New chat" : getPageTitle()}</span>
+          {currentPage==="dashboard"?<>
+            <div ref={mountBar} className="bar-tools"/>
+            <button title="Chat history" aria-label="Chat history" onClick={()=>setCurrentPage("history")}><ChatClock size={17}/></button>
+          </>:<>
+            <button aria-label="Search workspace" onClick={()=>find("")}><SearchIcon size={16}/></button>
+            <button onClick={()=>setDraft({title:"",content:""})}><BlocksIcon size={16}/> Apps</button>
+          </>}
         </div>
         <div className={`flex-1 ${currentPage === 'dashboard' ? 'overflow-hidden' : 'overflow-y-auto'} z-10 relative custom-scrollbar flex flex-col`}>
           <AnimatePresence mode="wait">
@@ -460,16 +506,14 @@ export default function App() {
               initial={{ opacity: 0, x: 30 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -30 }}
-              transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               className="flex-1 flex flex-col min-h-full h-full"
             >
-              {renderPage()}
+              <React.Suspense fallback={<p role="status" className="p-6">Opening workspace…</p>}>{renderPage()}</React.Suspense>
             </motion.div>
           </AnimatePresence>
         </div>
         <CookieBanner onAccept={startAnalytics} />
-        <AnnouncementPopup />
-        <PlanPopups />
 
         <AnimatePresence>
           {swipeIndicator && (
@@ -490,7 +534,7 @@ export default function App() {
             </motion.div>
           )}
         </AnimatePresence>
-        <CommandPalette onNavigate={setCurrentPage} />
+        <CommandPalette find={find} onNavigate={setCurrentPage} />
         <IntegrationDialog draft={draft} close={()=>setDraft(undefined)}/>
       </main>
     </div>

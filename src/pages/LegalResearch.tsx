@@ -1,5 +1,4 @@
-import React, { useEffect, useState } from 'react';
-import { cloudKeyFromScope, pullCloud, pushCloud } from '../lib/cloudStore';
+import React, { useState } from 'react';
 import { Search, BookOpen, Scale, FileText, Bookmark, Bell, FileDown, Loader2, Sparkles, ChevronRight, Library } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { auth } from '../lib/auth';
@@ -11,15 +10,8 @@ export function LegalResearch({scope}:{scope:string}) {
   function save(){
     if(!result)return;
     const next=[{query,result},...reports.filter(r=>r.result!==result)];
-    try{localStorage.setItem(scope,JSON.stringify(next));pushCloud(cloudKeyFromScope(scope),JSON.stringify(next));remember(next)}catch{warn("Could not save.")}
+    try{localStorage.setItem(scope,JSON.stringify(next));remember(next)}catch{warn("Could not save in browser storage.")}
   }
-  useEffect(()=>{void pullCloud(cloudKeyFromScope(scope)).then(raw=>{
-    if(!raw){const local=localStorage.getItem(scope);if(local&&local!=="[]")pushCloud(cloudKeyFromScope(scope),local);return}
-    try{const server=JSON.parse(raw);const local=JSON.parse(localStorage.getItem(scope)||"[]");
-      const seen=new Set<string>();const merged=[...server,...local].filter((r:any)=>{const k=r.query+"|"+r.result;if(seen.has(k))return false;seen.add(k);return true});
-      localStorage.setItem(scope,JSON.stringify(merged));remember(merged);
-      if(merged.length!==server.length)pushCloud(cloudKeyFromScope(scope),JSON.stringify(merged));}catch{}
-  })},[scope]);
   const [activeTab, setActiveTab] = useState<'ai' | 'acts' | 'cases' | 'updates'>('ai');
   const [query, setQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);

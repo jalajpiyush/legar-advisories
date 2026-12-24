@@ -120,3 +120,47 @@ html:not(.dark) body[data-page] aside.chat-side[class*=inset-y-0]{background:#f5
 .use-text{font-size:12px;padding:5px 8px;border-radius:12px}
 .use-text:hover{background:#8882}
 @media(max-height:600px){.chat-pane:has(.picker-menu){overflow:auto}.picker-menu{max-height:35dvh}}
+
+/* Chat navigation */
+body[data-page] [data-chat=true] aside.chat-side.la-chat-nav[class*=inset-y-0]{
+  width:min(300px,93vw);background:radial-gradient(ellipse 120% 65% at 15% -8%,#453f36 0%,transparent 80%),linear-gradient(160deg,#252421,#151514 68%);color:#faf8f2;border:0;animation:nav-enter .27s cubic-bezier(.2,.8,.25,1)
+}
+[data-chat=true]:has(.la-chat-nav){background:#151514}
+.la-chat-nav .corner-scroll{padding:18px 16px;scrollbar-width:thin}
+.la-chat-nav .corner-head{margin:0 0 17px;gap:0}
+.la-chat-nav .corner-head>.relative>button{margin:0;padding:5px 0;gap:6px;background:transparent;color:inherit}
+.la-chat-nav .corner-head img{width:26px;height:26px;border:1px solid #ffffff40}
+.corner-brand{font:20px/1.2 Georgia,serif;letter-spacing:-1px;white-space:nowrap}
+.corner-icons{display:flex;align-items:center}
+.corner-icons button{width:32px;height:34px;display:grid;place-items:center;border-radius:10px;position:relative;transition:background .2s}
+.corner-icons i{position:absolute;top:6px;right:5px;width:6px;height:6px;background:#f3d299;box-shadow:0 0 0 2px #282622;border-radius:50%}
+.la-chat-nav .workspace-picker{width:min(264px,82vw);max-height:72dvh;overflow:auto;z-index:60;animation:chat-rise .2s both}
+.la-chat-nav #sidebar-new-chat-btn,.la-chat-nav #sidebar-templates-btn{background:none;color:inherit;margin:0;padding:11px 9px;font-size:15px;justify-content:flex-start;gap:10px}
+.la-chat-nav #sidebar-templates-btn svg:last-child{margin-left:auto;opacity:.65}
+.la-chat-nav #sidebar-templates-btn[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.la-chat-nav :is(#sidebar-new-chat-btn,#sidebar-templates-btn):hover,.corner-icons button:is(:hover,[aria-expanded=true]),.corner-tray button:hover,.la-chat-nav .group[aria-current=page]{background:#ffffff17}
+.corner-recents{min-height:124px;margin:12px 0 20px}
+.corner-recents>div{border:0;margin:0;padding-top:10px}
+.corner-recents .empty-history{padding:14px 10px;font-size:13px}
+.corner-recents strong,.corner-recents .uppercase{color:#d3cfc6;font-weight:500;font-size:13px;letter-spacing:0;text-transform:none}
+.corner-recents .group{color:#e2ded7;padding:9px;border-radius:10px;font-size:14px}
+.corner-recents .group:hover{background:#ffffff12}
+.corner-recents .group svg:not(button svg){display:none}
+.la-chat-nav .find-chat,.corner-tray{background:#ffffff0b;border:1px solid #ffffff24;border-radius:14px;padding:10px;margin:4px 0 10px;animation:chat-rise .23s both}
+.la-chat-nav .find-chat input{flex:1;outline:0}
+.la-chat-nav .find-chat:focus-within{border-color:#fff9}
+.corner-tray{padding:6px;font-size:13px}
+.corner-tray :is(p,strong){display:block;padding:7px 10px}
+.corner-tray button{display:block;width:100%;padding:9px 10px;text-align:left;border-radius:9px;overflow-wrap:anywhere}
+.corner-tray small{display:block;opacity:.75}
+.la-chat-nav .app-shortcut{border-top:1px solid #ffffff18!important;border-radius:0!important;padding-top:17px!important}
+.la-chat-nav .app-shortcut span{background:#f6f4ef;border-radius:18px;padding:4px 7px}
+.la-chat-nav>div:last-child:not(.corner-scroll){border-color:#ffffff1f;padding:10px 16px}
+.la-chat-nav>div:last-child:not(.corner-scroll)>button{display:inline-flex;width:auto;font-size:13px;padding:8px;gap:6px;color:#e6e2db}
+.la-chat-nav>div:last-child:not(.corner-scroll)>button.corner-collapse{display:flex;width:100%}
+.la-chat-nav>div:last-child:not(.corner-scroll)>div{margin:5px 0 0;padding:10px 6px 0;border-color:#ffffff1a}
+.la-chat-nav>div:last-child:not(.corner-scroll)>div :is(button,a){color:#bbb7b0}
+[data-chat=true] .workspace-top>span{max-width:60%;overflow:hidden;text-overflow:ellipsis}
+@keyframes nav-enter{from{opacity:.65;transform:translateX(-14px)}to{opacity:1;transform:none}}
+@media(max-width:360px){.corner-brand{font-size:18px}.la-chat-nav .corner-scroll{padding-inline:10px}}
+@media(prefers-reduced-motion:reduce){body[data-page] [data-chat=true] aside.la-chat-nav[class*=inset-y-0]{animation:none}}

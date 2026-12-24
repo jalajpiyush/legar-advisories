@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { CreditCard, History, Zap, CheckCircle2, AlertCircle, Tag, Check, Shield, ArrowLeft } from "lucide-react";
 import { auth, db } from "../lib/auth";
 import { doc, collection, onSnapshot, getDoc } from "firebase/firestore";
-import { createPayUOrder, redirectToPayU, activatePayUPlan } from "../services/payuService";
+import { createPayUOrder, redirectToPayU } from "../services/payuService";
 import { AdminPortal } from "../components/AdminPortal";
 
 const DEFAULT_PLANS = [
@@ -82,17 +82,13 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
     const urlParams = new URLSearchParams(window.location.search);
     const status = urlParams.get('status');
     if (status === 'success') {
-      // Redirect akela payment confirm nahi karta. Hash-proof aaya ho to
-      // login ke baad backend se verify karakar plan activate karte hain.
-      if (urlParams.get('payu') === '1' && urlParams.get('hash')) {
-        const proof: Record<string, string> = {};
-        urlParams.forEach((v, k) => { proof[k] = v; });
-        try { sessionStorage.setItem('payuProof', JSON.stringify(proof)); } catch {}
-      }
-      // Success popup PlanPopups dikhata hai (activate hote hi).
+      // A redirect alone does not confirm payment. The live subscription listener supplies the plan.
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (status === 'failed' || status === 'error') {
-      // Fail popup PlanPopups dikhata hai.
+      setPaymentNotice({
+        type: 'failed',
+        message: 'Payment was not completed. Please try again or choose a different payment method.'
+      });
       window.history.replaceState({}, document.title, window.location.pathname);
     }
 
@@ -100,18 +96,6 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
     let unsubscribeUserSnap: (() => void) | null = null;
 
     const unsubscribeAuth = auth.onAuthStateChanged((user) => {
-      if (user) {
-        // PayU hash-proof bacha ho to backend se plan activate karwao.
-        try {
-          const raw = sessionStorage.getItem('payuProof');
-          if (raw) {
-            sessionStorage.removeItem('payuProof');
-            activatePayUPlan(JSON.parse(raw))
-              .then(() => window.dispatchEvent(new CustomEvent('plan-changed')))
-              .catch(() => {});
-          }
-        } catch {}
-      }
       if (!user) {
         setProfile(null);
         setHistory([]);
@@ -247,7 +231,7 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
     return Math.floor(basePrice * (1 - (appliedCoupon.discountValue || 0) / 100));
   };
 
-  // Handle PayU order initiation via Cloudflare backend
+  // Handle PayU order initiation via Railway backend
   const handleSubscribe = async (planId: string, planName: string, basePrice: number) => {
     const currentUser = auth.currentUser;
     if (!currentUser) {
@@ -262,7 +246,7 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
       const finalPrice = getDiscountedPriceRaw(basePrice, planId);
       const selectedCycle = isYearly ? "Yearly" : "Monthly";
 
-      // 1. Call Cloudflare backend to create order & generate PayU params (hash calculated server-side)
+      // 1. Call Railway backend to create order & generate PayU params (hash calculated server-side)
       const payuParams = await createPayUOrder({
         amount: finalPrice,
         productinfo: `${planName} (${selectedCycle})`,
@@ -579,7 +563,6 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
         </h3>
         <div className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-xl overflow-hidden shadow-sm">
           {history.length > 0 ? (
-            <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-gray-200">
               <thead className="bg-gray-50 dark:bg-neutral-900">
                 <tr>
@@ -614,7 +597,6 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
                 ))}
               </tbody>
             </table>
-            </div>
           ) : (
             <div className="p-8 text-center text-gray-500 dark:text-neutral-400 text-sm">
               No previous payment transactions found.

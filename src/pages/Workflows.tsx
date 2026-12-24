@@ -1,6 +1,5 @@
 import {prepareChat} from "../lib/chatSeed";
-import React, { useEffect, useState } from 'react';
-import { cloudKeyFromScope, mergeById, pullCloud, pushCloud } from '../lib/cloudStore';
+import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, Wand2, Activity, Plus, FileText, ArrowRight, Network, X, CheckCircle2 } from 'lucide-react';
 import { motion } from "motion/react";
@@ -20,20 +19,13 @@ const workflows = [
   { id: 8, title: "Draft board resolutions", description: "Create standard board resolutions for routine corporate actions.", category: "Drafting", icon: Wand2, steps: 3, color: "text-purple-600", bg: "bg-purple-50" },
 ];
 
-export function Workflows({scope}:{scope:string}) {
+export function Workflows({scope,templates=false}:{scope:string;templates?:boolean}) {
+  const [view,changeView]=useState(templates?"Templates":"All");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [workflowsList, setWorkflowsList] = useState(()=>{try{return [...JSON.parse(localStorage.getItem(scope)||"[]").map((x:any)=>({...x,icon:Plus})),...workflows]}catch{return workflows}});
 
-  useEffect(()=>{void pullCloud(cloudKeyFromScope(scope)).then(raw=>{
-    if(!raw){const local=localStorage.getItem(scope);if(local&&local!=="[]")pushCloud(cloudKeyFromScope(scope),local);return}
-    try{const server=JSON.parse(raw);const local=JSON.parse(localStorage.getItem(scope)||"[]");
-      const merged=mergeById(server,local);
-      localStorage.setItem(scope,JSON.stringify(merged));
-      setWorkflowsList([...merged.map((x:any)=>({...x,icon:Plus})),...workflows]);
-      if(merged.length!==server.length)pushCloud(cloudKeyFromScope(scope),JSON.stringify(merged));}catch{}
-  })},[scope]);
   const [newTitle, setNewTitle] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [newCategory, setNewCategory] = useState("Drafting");
@@ -46,7 +38,7 @@ export function Workflows({scope}:{scope:string}) {
   const filteredWorkflows = workflowsList.filter(w => {
     const matchesSearch = w.title.toLowerCase().includes(searchQuery.toLowerCase()) || w.description.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesCategory = selectedCategory === "All" || w.category === selectedCategory;
-    return matchesSearch && matchesCategory;
+    return matchesSearch && matchesCategory && (view==="All"||(view==="Templates")===workflows.some(x=>x.id===w.id));
   });
 
   const handleCreate = () => {
@@ -64,11 +56,12 @@ export function Workflows({scope}:{scope:string}) {
     };
 
     const all=[newWorkflow,...workflowsList];
-    try{const custom=all.filter(w=>w.id>8);localStorage.setItem(scope,JSON.stringify(custom));pushCloud(cloudKeyFromScope(scope),JSON.stringify(custom))}catch{alert("Storage unavailable.");return}
+    try{localStorage.setItem(scope,JSON.stringify(all.filter(w=>w.id>8)))}catch{alert("Browser storage unavailable.");return}
     setWorkflowsList(all);
     setNewTitle("");
     setNewDescription("");
     setNewCategory("Drafting");
+    changeView("My workflows"); setSelectedCategory("All"); setSearchQuery("");
     setIsCreateModalOpen(false);
   };
 
@@ -89,6 +82,7 @@ export function Workflows({scope}:{scope:string}) {
           </button>
         </div>
 
+        <div className="flow-tabs">{["All","My workflows","Templates"].map(t=><button key={t} aria-pressed={view===t} onClick={()=>changeView(t)}>{t}</button>)}</div>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="relative max-w-md w-full">
             <Search className="w-4 h-4 text-gray-400 dark:text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -108,7 +102,7 @@ export function Workflows({scope}:{scope:string}) {
                 onClick={() => setSelectedCategory(category)}
                 className={`whitespace-nowrap px-3 py-1.5 rounded-full text-[13px] font-medium transition-colors ${
                   selectedCategory === category 
-                    ? "bg-gray-900 dark:bg-gray-100 text-white dark:text-black"
+                    ? "bg-gray-900 dark:bg-gray-100 text-white dark:text-black" 
                     : "bg-gray-50 dark:bg-neutral-900 text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800"
                 }`}
               >
@@ -127,7 +121,7 @@ export function Workflows({scope}:{scope:string}) {
               const Icon = workflow.icon;
               return (
                 <div 
-                  key={workflow.id} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.click()}}
+                  key={workflow.id} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.click()}} 
                   onClick={() => { setSelectedWorkflow(workflow); resetRun(); }}
                   className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800/80 rounded-2xl p-6 hover:shadow-md transition-all cursor-pointer group flex flex-col h-full"
                 >
@@ -199,7 +193,11 @@ export function Workflows({scope}:{scope:string}) {
                 <p>{selectedWorkflow.description}</p>
                 <label>Supporting files (optional)<input className="block w-full mt-2" multiple type="file" onChange={e=>setFiles(Array.from(e.target.files||[]))}/></label>
                 <label>Instructions<textarea value={focus} onChange={e=>setFocus(e.target.value)} className="block w-full p-3 rounded-xl border mt-2" placeholder="What should the review focus on?"/></label>
-                <button className="bg-black text-white p-3 rounded-full" onClick={()=>prepareChat([selectedWorkflow.title,selectedWorkflow.description,focus].filter(Boolean).join("\n"),files)}>Review in chat</button>
+                <button className="bg-black text-white p-3 rounded-full" onClick={()=>{
+            const [uid,workspace]=JSON.parse(scope),key=JSON.stringify([uid,workspace,"activity"]);
+            try{localStorage.setItem(key,JSON.stringify([{id:crypto.randomUUID(),date:new Date().toLocaleString(),name:selectedWorkflow.title,note:"Opened for review"},...JSON.parse(localStorage.getItem(key)||"[]")].slice(0,200)))}catch{ /* Drafting works without local history. */ }
+            prepareChat([selectedWorkflow.title,selectedWorkflow.description,focus].filter(Boolean).join("\n"),files)
+          }}>Review in chat</button>
               </div>
             </div>
           </div>

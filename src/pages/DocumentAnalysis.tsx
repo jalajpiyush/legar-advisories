@@ -1,10 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import { Upload, FileText, File, FileImage, Download, Search, AlertTriangle, Check, Loader2, ListPlus, Sparkles } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { auth } from '../lib/auth';
-import { extractFileText } from '../lib/fileText';
-import { exportToWord, exportToPDF, exportToText } from '../lib/exportUtils';
-import { pullCloud, pushCloud } from '../lib/cloudStore';
 import { motion } from "motion/react";
 
 
@@ -26,61 +23,48 @@ export function DocumentAnalysis() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [failure,setFailure]=useState("");
-  const [progress,setProgress]=useState("");
-  const [keyPoints,setKeyPoints]=useState<string[]>([]);
-  const [parties,setParties]=useState<string[]>([]);
-  const [draftKind,setDraftKind]=useState('Legal Notice');
-  const [draft,setDraft]=useState('');
-  const [drafting,setDrafting]=useState(false);
-  const [savedDocs,setSavedDocs]=useState<any[]>([]);
-  useEffect(()=>{ (async()=>{ const raw=await pullCloud('document-analyses'); if(raw){ try{ const list=JSON.parse(raw); if(Array.isArray(list)) setSavedDocs(list);}catch{} } })(); },[]);
-  const saveToAccount=(entry:any)=>{ setSavedDocs(prev=>{ const list=[entry,...prev.filter((x:any)=>x.id!==entry.id)].slice(0,20); pushCloud('document-analyses',JSON.stringify(list)); return list; }); };
-  const restoreSaved=(e:any)=>{ setFile({name:e.name} as File); setDocId(e.id); setSummary(e.summary||''); setClauses(e.clauses||[]); setRisks(e.risks||[]); setExplanations(e.explanations||[]); setImprovements(e.improvements||[]); setKeyPoints(e.keyPoints||[]); setParties(e.parties||[]); setExcerpt(e.excerpt||''); setDraft(e.draft||''); setFailure(''); };
   const [excerpt,setExcerpt]=useState("");
   const [truncated,setTruncated]=useState(false);
   const analyze = async (selected?:File) => {
     if(!selected||uploading)return;
-    if(selected.size>10*1024*1024){setFailure("Please choose a file under 10 MB.");return}
-    setFailure("");setExcerpt("");setAnswer("");setDocId(null);setQuestion("");setDraft("");
-    setFile(selected); setUploading(true); setAnalyzing(true); setProgress("Reading your document…");
+    if(selected.size>10*1024*1024){setFailure("Choose a file under 10 MB.");return}
+    setFailure("");setExcerpt("");setAnswer("");setDocId(null);setQuestion("");
+    setFile(selected);
+    setUploading(true);
+    setAnalyzing(true);
+    
+    const formData = new FormData();
+    formData.append('file', selected);
+    
     try {
-      const extracted = await extractFileText(selected, setProgress);
-      if(!extracted.text.trim() && !extracted.images.length) throw new Error("No readable text was found in this file. Please upload a clearer scan or a text-based PDF.");
-      setProgress(extracted.kind==='scanned-pdf' ? "Scanned PDF detected — reading pages and analysing…" : "Analysing with Legal Advisories…");
       const token = await auth.currentUser?.getIdToken();
-      if(!token) throw new Error("Please sign in first, so your analysis is saved to your account.");
       const res = await fetch('/api/legal-docs/upload', {
         method: 'POST',
-        headers: { 'Content-Type':'application/json', "Authorization": `Bearer ${token}` },
-        body: JSON.stringify({ name: extracted.name, text: extracted.text, images: extracted.images, truncated: extracted.truncated })
+        headers: {
+          ...(token ? { "Authorization": `Bearer ${token}` } : {})
+        },
+        body: formData
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Failed to analyze document");
-      if(!data.summary) throw new Error("No analysis returned");
-      setExcerpt(data.excerpt||extracted.text); setTruncated(Boolean(data.truncated));
-      setDocId(data.document_id); setSummary(data.summary || 'Summary generated.');
-      setClauses(data.clauses || []); setRisks(data.risks || []);
-      setExplanations(data.explanations || []); setImprovements(data.improvements || []);
-      setKeyPoints(data.key_points || []); setParties(data.parties_dates_amounts || []);
-      saveToAccount({ id:data.document_id, name:selected.name, at:Date.now(), summary:data.summary, clauses:data.clauses||[], risks:data.risks||[], explanations:data.explanations||[], improvements:data.improvements||[], keyPoints:data.key_points||[], parties:data.parties_dates_amounts||[], excerpt:(data.excerpt||extracted.text||'').slice(0,30000), draft:'' });
-    } catch (err:any) {
-      console.error(err); setFile(null);
-      setFailure(err?.message || "No analysis was generated. Please check the file and try again.");
-    } finally { setUploading(false); setAnalyzing(false); setProgress(""); }
-  };
-
-  const handleDraft = async () => {
-    if(!excerpt || drafting) return;
-    setDrafting(true); setFailure("");
-    try{
-      const token = await auth.currentUser?.getIdToken();
-      const res = await fetch('/api/legal-docs/draft',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify({kind:draftKind,excerpt})});
-      const data = await res.json().catch(()=>({}));
-      if(!res.ok) throw new Error(data.error||'Draft could not be created.');
-      setDraft(data.draft||data.content||'');
-      if(docId) saveToAccount({id:docId,name:file?.name||'document',at:Date.now(),summary,clauses,risks,explanations,improvements,keyPoints,parties,excerpt:excerpt.slice(0,30000),draft:data.draft||''});
-    }catch(e:any){ setFailure(e?.message||'Draft could not be created. Please retry.'); }
-    finally{ setDrafting(false); }
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}));
+        throw new Error(errorData.error || "Failed to analyze document");
+      }
+      const data = await res.json();
+      if(!data.summary||!data.excerpt)throw new Error("No analysis returned");
+      setExcerpt(data.excerpt);setTruncated(Boolean(data.truncated));
+      setDocId(data.document_id);
+      setSummary(data.summary || 'Summary generated.');
+      setClauses(data.clauses || []);
+      setRisks(data.risks || []);
+      setExplanations(data.explanations || []);
+      setImprovements(data.improvements || []);
+    } catch (err) {
+      console.error(err);
+      setFile(null);setFailure("No analysis was generated. Check the file format, sign-in and AI service, then retry.");
+    } finally {
+      setUploading(false);
+      setAnalyzing(false);
+    }
   };
 
   const handleAsk = async () => {
@@ -146,7 +130,7 @@ export function DocumentAnalysis() {
         <div className="max-w-4xl mx-auto space-y-8">
           <div>
             <motion.h1 layoutId="page-title" className="text-2xl font-bold text-gray-900 dark:text-neutral-100 tracking-tight">Document Analysis</motion.h1>
-            <p className="text-gray-500 dark:text-neutral-400 mt-1">Upload a PDF, Word document or photo. We read it, explain it, answer questions, convert it and draft from it.</p>
+            <p className="text-gray-500 dark:text-neutral-400 mt-1">Upload a legal document (PDF, DOCX, Image) for OCR, extraction, and semantic analysis.</p>
           </div>
 
           <div className="bg-amber-50/80 border border-amber-200/60 rounded-xl p-4 flex gap-3 items-start">
@@ -158,12 +142,6 @@ export function DocumentAnalysis() {
 
           {failure && <p role="alert">{failure}</p>}
           {file && truncated && <p role="status">Analysis and answers cover only the first {excerpt.length.toLocaleString()} characters.</p>}
-          {savedDocs.length>0 && !file && (
-            <div className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-xl p-5 shadow-sm">
-              <h4 className="text-sm font-bold uppercase tracking-wider mb-3">Saved in Your Account</h4>
-              <div className="space-y-2">{savedDocs.map((e:any)=>(<button key={e.id} onClick={()=>restoreSaved(e)} className="w-full text-left flex justify-between gap-3 bg-gray-50 dark:bg-neutral-900 border border-gray-100 dark:border-neutral-800 rounded-lg px-4 py-3 text-sm hover:border-gray-300"><span className="font-medium truncate">{e.name}</span><span className="text-gray-500 shrink-0">{new Date(e.at).toLocaleDateString('en-IN')}</span></button>))}</div>
-            </div>
-          )}
           {!file ? (
             <div 
               className="border-2 border-dashed border-gray-200 dark:border-neutral-800 rounded-xl p-12 flex flex-col items-center justify-center bg-gray-50 dark:bg-neutral-900/50 hover:bg-gray-50 dark:bg-neutral-900 hover:border-gray-300 dark:border-neutral-700 transition-colors cursor-pointer group"
@@ -171,12 +149,12 @@ export function DocumentAnalysis() {
               onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();analyze(e.dataTransfer.files[0])}}
               onClick={() => fileInputRef.current?.click()}
             >
-              <input type="file" ref={fileInputRef} onChange={e=>analyze(e.target.files?.[0])} className="hidden" accept=".pdf,.docx,.png,.jpg,.jpeg,.webp,.txt,.md" />
+              <input type="file" ref={fileInputRef} onChange={e=>analyze(e.target.files?.[0])} className="hidden" accept=".pdf,.docx,.png,.jpg,.jpeg" />
               <div className="w-16 h-16 bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-full flex items-center justify-center mb-4 group-hover:scale-105 transition-transform shadow-sm">
                 <Upload className="w-8 h-8 text-blue-600" />
               </div>
               <h3 className="text-lg font-semibold text-gray-900 dark:text-neutral-100">Upload document</h3>
-              <p className="text-gray-500 dark:text-neutral-400 mt-2 text-center max-w-sm">Drag and drop or click to upload a PDF, Word (.docx) or photo. Scanned PDFs and photos are read automatically.</p>
+              <p className="text-gray-500 dark:text-neutral-400 mt-2 text-center max-w-sm">Drag and drop or click to upload PDF, DOCX, or Image files. OCR will be automatically applied to images.</p>
             </div>
           ) : (
             <div className="space-y-6">
@@ -190,7 +168,7 @@ export function DocumentAnalysis() {
                       <h3 className="font-semibold text-gray-900 dark:text-neutral-100">{file.name}</h3>
                       <p className="text-sm text-gray-500 dark:text-neutral-400">
                         {analyzing ? (
-                          <span className="flex items-center gap-2"><Loader2 className="w-3 h-3 animate-spin" /> {progress || "Processing document…"}</span>
+                          <span className="flex items-center gap-2"><Loader2 className="w-3 h-3 animate-spin" /> Processing document & extracting vectors...</span>
                         ) : (
                           <span className="flex items-center gap-2 text-green-600"><Check className="w-3 h-3" /> Analysis complete</span>
                         )}
@@ -306,41 +284,6 @@ export function DocumentAnalysis() {
                 )}
               </div>
               
-              {!analyzing && summary && (
-                <div className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-xl p-6 shadow-sm space-y-5">
-                  {(keyPoints.length>0||parties.length>0)&&(<div className="grid md:grid-cols-2 gap-6">
-                    {keyPoints.length>0&&<div><h4 className="text-sm font-bold uppercase tracking-wider mb-3">Key Points</h4><ul className="space-y-2">{keyPoints.map((k,i)=><li key={i} className="text-sm bg-gray-50 dark:bg-neutral-900 p-3 rounded-lg border border-gray-100 dark:border-neutral-800">{k}</li>)}</ul></div>}
-                    {parties.length>0&&<div><h4 className="text-sm font-bold uppercase tracking-wider mb-3">Parties, Dates & Amounts</h4><ul className="space-y-2">{parties.map((k,i)=><li key={i} className="text-sm bg-gray-50 dark:bg-neutral-900 p-3 rounded-lg border border-gray-100 dark:border-neutral-800">{k}</li>)}</ul></div>}
-                  </div>)}
-                  <div>
-                    <h4 className="text-sm font-bold uppercase tracking-wider mb-3">Convert & Download</h4>
-                    <div className="flex flex-wrap gap-2">
-                      <button disabled={!excerpt} onClick={()=>exportToWord((file?.name||'document').replace(/\.[^.]+$/,''), excerpt)} className="px-4 py-2 bg-black text-white rounded-full text-sm font-medium disabled:opacity-50">PDF to Word (.docx)</button>
-                      <button disabled={!excerpt} onClick={()=>exportToText((file?.name||'document').replace(/\.[^.]+$/,''), excerpt)} className="px-4 py-2 bg-gray-100 dark:bg-neutral-800 rounded-full text-sm font-medium disabled:opacity-50">Download Text</button>
-                      <button onClick={()=>exportToPDF('Document Analysis Report', `# Document Analysis Report\n\n## Summary\n${summary}\n\n## Key Points\n${keyPoints.map(k=>'- '+k).join('\n')}\n\n## Parties, Dates and Amounts\n${parties.map(k=>'- '+k).join('\n')}\n\n## Important Clauses\n${clauses.map(k=>'- '+k).join('\n')}\n\n## Risks\n${risks.map(k=>'- '+k).join('\n')}`, {signature:false})} className="px-4 py-2 bg-gray-100 dark:bg-neutral-800 rounded-full text-sm font-medium">Analysis as Professional PDF</button>
-                    </div>
-                    {!excerpt&&<p className="text-xs text-gray-500 mt-2">Converted text will appear here once the document is read.</p>}
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold uppercase tracking-wider mb-3">Draft From This Document</h4>
-                    <div className="flex flex-wrap gap-2 items-center">
-                      <select value={draftKind} onChange={e=>setDraftKind(e.target.value)} className="bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-full px-4 py-2 text-sm">
-                        {['Legal Notice','Reply to Notice','Improved Agreement','Application','Affidavit','Agreement'].map(k=><option key={k}>{k}</option>)}
-                      </select>
-                      <button disabled={!excerpt||drafting} onClick={handleDraft} className="px-4 py-2 bg-black text-white rounded-full text-sm font-medium disabled:opacity-50 flex items-center gap-2">{drafting?<Loader2 className="w-4 h-4 animate-spin"/>:null}{drafting?'Drafting…':'Create Draft'}</button>
-                    </div>
-                    {draft&&(<div className="mt-4 space-y-3">
-                      <textarea value={draft} onChange={e=>setDraft(e.target.value)} rows={16} className="w-full bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-xl p-4 text-sm leading-relaxed outline-none" />
-                      <div className="flex flex-wrap gap-2">
-                        <button onClick={()=>exportToPDF(draftKind,draft)} className="px-4 py-2 bg-black text-white rounded-full text-sm font-medium">Download Professional PDF</button>
-                        <button onClick={()=>exportToWord(draftKind,draft)} className="px-4 py-2 bg-gray-100 dark:bg-neutral-800 rounded-full text-sm font-medium">Download Word</button>
-                        <button onClick={()=>{ if(docId) saveToAccount({id:docId,name:file?.name||'document',at:Date.now(),summary,clauses,risks,explanations,improvements,keyPoints,parties,excerpt:excerpt.slice(0,30000),draft}); }} className="px-4 py-2 bg-gray-100 dark:bg-neutral-800 rounded-full text-sm font-medium">Save to My Account</button>
-                      </div>
-                    </div>)}
-                  </div>
-                  <p className="text-xs text-gray-500">Saved to your account — sign out and sign in again and this analysis will still be here.</p>
-                </div>
-              )}
               <div className="flex justify-center">
                 <button 
                   onClick={() => { setFile(null); setDocId(null); setSummary(''); setClauses([]); setRisks([]); setExplanations([]); setImprovements([]); setAnswer(''); setQuestion(''); }}

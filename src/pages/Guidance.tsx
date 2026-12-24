@@ -97,7 +97,7 @@ export function Guidance() {
                 onClick={() => setSelectedCategory(category)}
                 className={`whitespace-nowrap px-3 py-1.5 rounded-full text-[13px] font-medium transition-colors ${
                   selectedCategory === category 
-                    ? "bg-gray-900 dark:bg-gray-100 text-white dark:text-black"
+                    ? "bg-gray-900 dark:bg-gray-100 text-white dark:text-black" 
                     : "bg-gray-50 dark:bg-neutral-900 text-gray-600 dark:text-neutral-400 hover:bg-gray-100 dark:bg-neutral-800"
                 }`}
               >

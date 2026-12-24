@@ -1,32 +1,26 @@
 import {prepareChat} from "../lib/chatSeed";
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import {
-  Search,
-  FileText,
-  LayoutDashboard,
-  Sparkles,
-  Wand2,
-  Folder,
-  Settings,
-  Command,
-  BookOpen,
-  Clock,
-  ShieldCheck,
+import { 
+  Search, 
+  FileText, 
+  LayoutDashboard, 
+  Sparkles, 
+  Wand2, 
+  Folder, 
+  Settings, 
+  Command, 
+  BookOpen, 
+  Clock, 
+  ShieldCheck, 
   HelpCircle,
   Briefcase,
-  Plus,
-  CreditCard,
-  Workflow,
-  Library,
-  Database,
-  Compass,
-  Lightbulb,
-  PenLine
+  Plus
 } from 'lucide-react';
 import { PageId } from './Sidebar';
 
 export interface CommandPaletteProps {
+  find:(query:string)=>void;
   onNavigate: (pageId: PageId) => void;
 }
 
@@ -34,7 +28,9 @@ const quickActions = [
   { id: 'new-chat', label: 'Start New Chat', icon: Plus, category: 'Actions' },
 ];
 
-const pages: { id: PageId; label: string; icon: React.ElementType; category: string; keywords?: string }[] = [
+const pages: { id: PageId; label: string; icon: React.ElementType; category: string }[] = [
+  { id:'tasker',label:'Tasker',icon:Sparkles,category:'Pages'},
+  { id:'desk',label:'Document desk',icon:FileText,category:'Pages'},
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, category: 'Pages' },
   { id: 'vault', label: 'Vault', icon: Folder, category: 'Pages' },
   { id: 'document-analysis', label: 'Document Analysis', icon: FileText, category: 'Pages' },
@@ -42,16 +38,9 @@ const pages: { id: PageId; label: string; icon: React.ElementType; category: str
   { id: 'research', label: 'Legal Research', icon: BookOpen, category: 'Pages' },
   { id: 'generator', label: 'Document Generator', icon: Wand2, category: 'Pages' },
   { id: 'history', label: 'History', icon: Clock, category: 'Pages' },
-  { id: 'compliance', label: 'Compliance Checker', icon: ShieldCheck, category: 'Pages' },
-  { id: 'options', label: 'Settings', icon: Settings, category: 'Pages', keywords: 'profile account preferences chamber' },
+  { id: 'compliance', label: 'Court deadlines', icon: ShieldCheck, category: 'Pages' },
+  { id: 'options', label: 'Settings', icon: Settings, category: 'Pages' },
   { id: 'help', label: 'Help & Support', icon: HelpCircle, category: 'Pages' },
-  { id: 'billing', label: 'Billing & Plans', icon: CreditCard, category: 'Pages', keywords: 'pricing subscription payment upgrade plan paisa' },
-  { id: 'workflows', label: 'Workflows', icon: Workflow, category: 'Pages', keywords: 'automation steps process' },
-  { id: 'library', label: 'Library', icon: Library, category: 'Pages', keywords: 'books documents files' },
-  { id: 'knowledge', label: 'Knowledge Bases', icon: Database, category: 'Pages', keywords: 'kb knowledge base documents' },
-  { id: 'guidance', label: 'Guidance', icon: Compass, category: 'Pages', keywords: 'guide salah help topics' },
-  { id: 'tips', label: 'Tips', icon: Lightbulb, category: 'Pages', keywords: 'tricks sujhav' },
-  { id: 'create', label: 'Create New', icon: PenLine, category: 'Pages', keywords: 'draft notice agreement template naya banao' },
 ];
 
 const aiActions = [
@@ -60,7 +49,7 @@ const aiActions = [
   { id: 'ai-draft', label: 'Draft Legal Notice', icon: Wand2, category: 'AI Actions' },
 ];
 
-export function CommandPalette({ onNavigate }: CommandPaletteProps) {
+export function CommandPalette({ onNavigate,find }: CommandPaletteProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -76,8 +65,10 @@ export function CommandPalette({ onNavigate }: CommandPaletteProps) {
         setIsOpen(false);
       }
     };
+    const open=()=>setIsOpen(true)
+    window.addEventListener('command-menu',open)
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {window.removeEventListener('command-menu',open);window.removeEventListener('keydown',handleKeyDown)};
   }, [isOpen]);
 
   useEffect(() => {
@@ -90,14 +81,12 @@ export function CommandPalette({ onNavigate }: CommandPaletteProps) {
   }, [isOpen]);
 
   const allItems = [...quickActions, ...pages, ...aiActions];
-  const filteredItems = query
-    ? allItems.filter(item => {
-        const q = query.toLowerCase().trim();
-        const haystack = `${item.label} ${(item as any).keywords || ''} ${item.category}`.toLowerCase();
-        return q.split(/\s+/).every(word => haystack.includes(word));
-      })
+  const filteredItems = query 
+    ? allItems.filter(item => item.label.toLowerCase().includes(query.toLowerCase()))
     : allItems;
 
+  if(query.trim())filteredItems.unshift({id:'search-all',label:'Search workspace for “'+query+'”',category:'Actions',icon:Search})
+  useEffect(()=>{if(isOpen)document.querySelector('[data-command-selected=true]')?.scrollIntoView({block:'nearest'})},[selectedIndex,isOpen])
   useEffect(() => {
     setSelectedIndex(0);
   }, [query]);
@@ -105,6 +94,7 @@ export function CommandPalette({ onNavigate }: CommandPaletteProps) {
   const handleSelect = (item: any) => {
     setIsOpen(false);
     
+    if(item.id==='search-all'){find(query.trim());return}
     if (item.id === 'new-chat') {
       onNavigate('dashboard');
       window.dispatchEvent(new CustomEvent('start-new-chat'));
@@ -165,7 +155,7 @@ export function CommandPalette({ onNavigate }: CommandPaletteProps) {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder="Search pages and actions…"
+                  placeholder="Search chats, cases, documents or actions…"
                   className="flex-1 bg-transparent border-none outline-none text-[16px] text-gray-900 dark:text-neutral-100 placeholder:text-gray-400 dark:placeholder:text-neutral-500"
                 />
                 <div className="flex items-center gap-1.5 ml-3 shrink-0">
@@ -199,16 +189,16 @@ export function CommandPalette({ onNavigate }: CommandPaletteProps) {
                             
                             return (
                               <button
-                                key={item.id}
+                                key={item.id} data-command-selected={isSelected}
                                 onClick={() => handleSelect(item)}
                                 onMouseEnter={() => setSelectedIndex(index)}
                                 className={`w-full flex items-center px-3 py-2.5 rounded-xl transition-all duration-200 ${
                                   isSelected 
-                                    ? 'bg-blue-500/10 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300' 
+                                    ? 'bg-neutral-500/10 dark:bg-neutral-500/20 text-neutral-700 dark:text-neutral-300' 
                                     : 'hover:bg-gray-100/50 dark:hover:bg-neutral-800/50 text-gray-700 dark:text-neutral-300'
                                 }`}
                               >
-                                <Icon className={`w-4 h-4 mr-3 ${isSelected ? 'text-blue-600 dark:text-blue-400' : 'text-gray-500 dark:text-neutral-400'}`} />
+                                <Icon className={`w-4 h-4 mr-3 ${isSelected ? 'text-neutral-600 dark:text-neutral-400' : 'text-gray-500 dark:text-neutral-400'}`} />
                                 <span className="text-[14px] font-medium">{item.label}</span>
                                 {isSelected && (
                                   <div className="ml-auto">

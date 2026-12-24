@@ -48,10 +48,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const updateData: any = {
           uid: user.uid,
           email: user.email || "",
-          // Signup race: naam/photo set hone se pehle auth event aa sakta
-          // hai — khaali value se saved naam/photo kabhi overwrite mat karo.
-          ...(user.displayName ? { displayName: user.displayName } : {}),
-          ...(user.photoURL ? { photoURL: user.photoURL } : {}),
+          displayName: user.displayName || "",
+          photoURL: user.photoURL || "",
           provider: providerId,
           loginMethod: loginMethod,
           emailVerified: user.emailVerified,
