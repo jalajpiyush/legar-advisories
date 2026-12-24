@@ -440,7 +440,7 @@ const JSON_SYSTEM = `You are the senior counsel at Legal Advisories analysing le
 
 type Msg = { role: string; content: string };
 
-type AiOpts = { model?: string; temperature?: number | null; maxTokens?: number | null; extraInstruction?: string; reasoningEffort?: string };
+type AiOpts = { model?: string; temperature?: number | null; maxTokens?: number | null; extraInstruction?: string; reasoningEffort?: string; ndjson?: boolean; role?: string; roleName?: string };
 async function callGemini(env: Env, messages: Msg[], system: string, jsonMode = false, opts: AiOpts = {}): Promise<{ text: string; model: string } | null> {
   if (!env.GEMINI_API_KEY) return null;
   const models = [env.GEMINI_MODEL || "gemini-3.1-flash-lite", "gemini-flash-latest"];
@@ -545,27 +545,41 @@ async function callOpenAIStream(env: Env, messages: Msg[], system: string, opts:
       if (!r.ok || !r.body) { const t = await r.text().catch(() => ""); if (r.status === 404 || r.status === 400 || /model/i.test(t)) continue; return null; }
       const reader = r.body.getReader(); const dec = new TextDecoder(); const enc = new TextEncoder();
       let buf = "";
+      // v1.0.0 frontend (readChat) NDJSON padhta hai: har line {"delta": "..."}
+      // aur aakhir mein {"message": {content, model, role, roleName}}.
+      // Pehle backend plain-text stream bhejta tha, isliye frontend use JSON
+      // samajh kar fail ho jata tha aur chat kaam nahi karti thi.
+      const ndjson = opts.ndjson === true;
+      let fullText = "";
       const out = new ReadableStream({
         async pull(c) {
           // Jab tak kuch enqueue na ho ya stream khatm na ho, padhte raho —
           // reasoning wale khali tukdon par rukne se stream atak jata tha.
           for (;;) {
             const { done, value } = await reader.read();
-            if (done) { c.close(); return; }
+            if (done) {
+              if (ndjson) {
+                const finalLine = fullText.trim()
+                  ? { message: { content: fullText.trim(), model, role: opts.role || "general", roleName: opts.roleName || "Legal Advisories Counsel", sources: [] } }
+                  : { error: "No response was generated. Please retry." };
+                c.enqueue(enc.encode(JSON.stringify(finalLine) + "\n"));
+              }
+              c.close(); return;
+            }
             buf += dec.decode(value, { stream: true });
             const lines = buf.split("\n"); buf = lines.pop() || "";
             let sent = false;
             for (const line of lines) {
               const t = line.trim(); if (!t.startsWith("data:")) continue;
               const data = t.slice(5).trim(); if (data === "[DONE]") continue;
-              try { const j = JSON.parse(data); const d0 = j?.choices?.[0]?.delta || {}; const delta = d0.content || d0.text || j?.choices?.[0]?.text || ""; if (delta) { c.enqueue(enc.encode(delta)); sent = true; } else if (opts.extraInstruction === "__debug__") { c.enqueue(enc.encode("RAW:" + data.slice(0,300) + "\n")); sent = true; } } catch {}
+              try { const j = JSON.parse(data); const d0 = j?.choices?.[0]?.delta || {}; const delta = d0.content || d0.text || j?.choices?.[0]?.text || ""; if (delta) { fullText += delta; c.enqueue(enc.encode(ndjson ? JSON.stringify({ delta }) + "\n" : delta)); sent = true; } else if (opts.extraInstruction === "__debug__") { c.enqueue(enc.encode("RAW:" + data.slice(0,300) + "\n")); sent = true; } } catch {}
             }
             if (sent) return;
           }
         },
         cancel() { reader.cancel().catch(() => {}); },
       });
-      return new Response(out, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-model": model } });
+      return new Response(out, { headers: { "content-type": ndjson ? "application/x-ndjson; charset=utf-8" : "text/plain; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no", "x-model": model } });
     } catch { /* next model */ }
   }
   return null;
@@ -1072,7 +1086,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
         return json({ message: { content: vout.text, model: vout.model, role, roleName: rolePrompts[role].name } });
       }
       if (!isVoice && body.stream === true) {
-        const streamed = await callOpenAIStream(env, messages.slice(-12), system, { ...(await aiOptsFromSettings(env, token)), reasoningEffort: "low" });
+        const streamed = await callOpenAIStream(env, messages.slice(-12), system, { ...(await aiOptsFromSettings(env, token)), reasoningEffort: "low", ndjson: true, role, roleName: rolePrompts[role].name });
         if (streamed) return streamed;
         // stream fail ho to neeche aam jawab par gir jao
       }
