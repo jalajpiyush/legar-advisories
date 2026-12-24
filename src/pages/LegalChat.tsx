@@ -18,7 +18,7 @@ interface Message {
 
 export function LegalChat() {
   const [messages, setMessages] = useState<Message[]>([
-    { role: "assistant", content: "Hello. I am your Legal Advisories Assistant. How can I help you with legal research, drafting, or analysis today?" }
+    { role: "assistant", content: "Hello, I am your personal lawyer from Legal Advisories. Tell me your matter freely, your words will go nowhere else. How can I help you today?" }
   ]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
