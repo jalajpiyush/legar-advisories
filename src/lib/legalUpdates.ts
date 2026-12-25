@@ -1,3 +1,0 @@
-import type {ApplicableLaw} from "./applicableLaw";
-export const watchTopics:Record<string,string>={employment:"Employment and labour rights",consumer:"Consumer protection",business:"Business, companies and startups",property:"Property and tenancy",family:"Family and inheritance",court:"Court procedure and filing deadlines",tax:"Tax and compliance",education:"Education rights",benefits:"Government schemes and public benefits",privacy:"Privacy and digital rights",immigration:"Immigration and visas",traffic:"Traffic and transport",criminal:"Criminal law and public safety"};
-export type WatchProfile={law:ApplicableLaw;topics:string[];enabled:boolean};
