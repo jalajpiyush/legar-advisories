@@ -1,3 +1,4 @@
+import {LegalUpdates,LegalUpdateBell} from "./pages/LegalUpdates"
 import {Tasker,TaskBell} from "./pages/Tasker"
 import {Practice,pages} from "./pages/Practice"
 import "./pages/chat.css"
@@ -51,13 +52,14 @@ const Tips = React.lazy(async()=>({default:(await import('./pages/Tips')).Tips})
 const Options = React.lazy(async()=>({default:(await import('./pages/Options')).Options}));
 
 const Admin=React.lazy(async()=>({default:(await import('./pages/Admin')).Admin}))
-const workspaceRoutes = new Set([...Object.keys(pages),"tasker","workflowtemplates","admin","desk" ,"vault","vault-statements","vault-delta","vault-supply","library","history","shared-threads","workflows","guidance","knowledge","help","compliance","cases","create","generator","tips","options"]);
+const workspaceRoutes = new Set([...Object.keys(pages),"legal-updates","tasker","workflowtemplates","admin","desk" ,"vault","vault-statements","vault-delta","vault-supply","library","history","shared-threads","workflows","guidance","knowledge","help","compliance","cases","create","generator","tips","options"]);
 export default function App() {
  const [draft,setDraft]=useState<{title:string,content:string,tool?:number;when?:string}|undefined>(undefined)
 
   const [currentPage, _setCurrentPage] = useState<PageId | "landing" | "contact-sales" | "terms" | "privacy" | "disclaimer">(() => {
     if (typeof window !== "undefined") {
       const path = window.location.pathname.replace(/^\/+|\/+$/g, "").toLowerCase();
+      if(path==="workspace/assistant")return "dashboard";
       if(path.startsWith("workspace/")&&workspaceRoutes.has(path.slice(10)))return path.slice(10) as PageId;
       if(path==="integrations") return "integrations";
       if (resource || !path) return "landing";
@@ -72,11 +74,11 @@ export default function App() {
       if (path === "generator") return "generator";
       if (path === "dashboard") return "dashboard";
     }
-    return (localStorage.getItem("currentPage") as any) || "landing";
+    return (localStorage.getItem("currentPage")==="assistant"?"dashboard":localStorage.getItem("currentPage") as any) || "landing";
   });
 
   const pageHistoryRef = React.useRef<string[]>([
-    (localStorage.getItem("currentPage") as any) || "landing"
+    (localStorage.getItem("currentPage")==="assistant"?"dashboard":localStorage.getItem("currentPage") as any) || "landing"
   ]);
   const historyIndexRef = React.useRef(0);
   const currentPageRef = React.useRef(currentPage);
@@ -84,6 +86,7 @@ export default function App() {
 
   const setCurrentPage = React.useCallback((page: any) => {
     let newPage = typeof page === 'function' ? page(currentPageRef.current) : page;
+    if(newPage==="assistant")newPage="dashboard";
     if (newPage !== currentPageRef.current) {
        const newHistory = pageHistoryRef.current.slice(0, historyIndexRef.current + 1);
        newHistory.push(newPage);
@@ -415,7 +418,7 @@ export default function App() {
       case "library": case "knowledge":
         return <WorkspaceFiles key={scope} scope={scope} page={currentPage}/>;
       case "document-analysis":
-        return <DocumentAnalysis />;
+        return <DocumentAnalysis key={scope} uid={currentUser.uid} workspace={workspace}/>;
       case "history":
         return <History onResume={(id) => { setCurrentChatId(id); setCurrentPage("dashboard"); }} />;
       case "shared-threads":
@@ -430,16 +433,17 @@ export default function App() {
 
       case "help":
         return <Help />;
-      case "research": return <LegalResearch key={scope} scope={scope}/>;
+      case "research": return <LegalResearch key={scope} scope={scope} uid={currentUser.uid} workspace={workspace}/>;
       case "compliance": return <DeadlineDesk key={scope} scope={scope}/>;
       case "admin":return <Admin/>;
+      case "legal-updates": return <LegalUpdates uid={currentUser.uid} workspace={workspace}/>;
       case "tasker": return <Tasker go={setCurrentPage}/>;
       case "desk": return <DocumentDesk compareMode={compareMode} initialQuery={deskQuery} uid={currentUser.uid} workspace={workspace} resume={id=>{setCurrentChatId(id);setCurrentPage("dashboard")}}/>;
       case "cases": return <Cases target={caseTarget} />;
       case "create":
         return <Create />;
       case "generator":
-        return <Generator />;
+        return <Generator key={scope} uid={currentUser.uid} workspace={workspace}/>;
       case "tips":
         return <Tips />;
       case "options":
@@ -479,6 +483,7 @@ export default function App() {
       case "help": return "Help & Support";
       case "research": return "Research";
       case "admin":return "Administration";
+      case "legal-updates":return "Legal updates";
       case "tasker":return "Tasker";
       case "desk":return "Document desk";
       case "cases": return "Matters";
@@ -514,13 +519,14 @@ export default function App() {
         <DeadlineWatch key={workspace+currentUser.uid} scope={JSON.stringify([currentUser.uid,workspace,"compliance"])}/>
         <div className="workspace-top">
           <button aria-label="Toggle navigation" aria-expanded={isSidebarOpen} onClick={()=>setIsSidebarOpen(!isSidebarOpen)}><Menu size={17}/></button>
+          <LegalUpdateBell key={currentUser.uid} open={()=>setCurrentPage("legal-updates")}/>
           <span title={currentTitle||undefined}>{currentPage==="dashboard" ? currentTitle||"New chat" : getPageTitle()}</span>
           {currentPage==="dashboard"?<>
             <div ref={mountBar} className="bar-tools"/>
             <button title="Chat history" aria-label="Chat history" onClick={()=>setCurrentPage("history")}><ChatClock size={17}/></button>
           </>:<>
             <button aria-label="Search workspace" onClick={()=>find("")}><SearchIcon size={16}/></button>
-            <button onClick={()=>setDraft({title:"",content:""})}><BlocksIcon size={16}/> Apps</button>
+            <button onClick={()=>setCurrentPage("connections")}><BlocksIcon size={16}/> Apps</button>
           </>}
         </div>
         <div className={`flex-1 ${currentPage === 'dashboard' ? 'overflow-hidden' : 'overflow-y-auto'} z-10 relative custom-scrollbar flex flex-col`}>

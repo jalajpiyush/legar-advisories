@@ -41,7 +41,7 @@ import { CreateWorkspaceModal } from "./CreateWorkspaceModal";
 
 import {Mark} from "./AppMarks";
 import {Bell, SquarePen, GraduationCap, Blocks, Search, Settings, LayoutGrid, Briefcase, CalendarDays, Scale, PenLine, CreditCard} from "lucide-react";
-export type PageId = "tasker" | "workflowtemplates" | keyof typeof import("../pages/Practice").pages | "admin" | "desk" | "integrations" | "dashboard" | "billing" | "vault" | "vault-statements" | "vault-delta" | "vault-supply" | "workflows" | "cases" | "research" | "history" | "library" | "guidance" | "knowledge" | "help" | "create" | "generator" | "compliance" | "shared-threads" | "tips" | "options" | "document-analysis";
+export type PageId = "legal-updates" | "tasker" | "workflowtemplates" | keyof typeof import("../pages/Practice").pages | "admin" | "desk" | "integrations" | "dashboard" | "billing" | "vault" | "vault-statements" | "vault-delta" | "vault-supply" | "workflows" | "cases" | "research" | "history" | "library" | "guidance" | "knowledge" | "help" | "create" | "generator" | "compliance" | "shared-threads" | "tips" | "options" | "document-analysis";
 
 interface SidebarProps {
   currentChatId?: string | null;
@@ -73,7 +73,7 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
   const [isWorkspaceOpen, setIsWorkspaceOpen] = React.useState(false);
   const chat=true;
   const sections:[PageId,string][][]=[
-    [["dashboard","New chat"],["skills","Skills"],["connections","Connections"]],
+    [["dashboard","New chat"],["skills","Skills"],["connections","Connections"],["legal-updates","Legal updates"]],
     [["overview","Overview"],["calendar","Calendar"],["tasks","Task board"],["timesheet","Time tracking"],["intake","Client intake"],["clients","Clients"],["cases","Matters"],["compliance","Deadlines"]],
     [["tasker","Tasker"],["workflows","Workflows"],["workflowtemplates","Templates"],["activity","Activity"]],
     [["library","Documents"],["create","Templates"],["records","Records"],["partners","Partners"],["desk","Document desk"],["vault","Vault"],["knowledge","Knowledge bases"]]
@@ -402,6 +402,7 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
           <GraduationCap size={18}/>{chat?"Skills":"Templates"}{chat&&<ChevronDown size={13}/>}
         </button>
         {chat&&<button className="connector-link" aria-current={currentPage==="connections"?"page":undefined} onClick={()=>go("connections")}><Cable size={16}/>Connectors</button>}
+        <button className="connector-link" aria-current={currentPage==="legal-updates"?"page":undefined} onClick={()=>go("legal-updates")}><Bell size={16}/>Legal updates</button>
         <button className="connector-link" onClick={()=>go("tasker")}><Nav.ListChecks size={16}/>Tasker</button>
         <div className={chat?"corner-recents":"contents"}>
           <ConversationList items={filtered} current={currentChatId} archive={archive} toggle={()=>showArchive(!archive)}

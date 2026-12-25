@@ -1,3 +1,5 @@
+import {ApplicableLawPicker,useApplicableLaw} from "../components/ApplicableLaw";
+import {lawLabel,type ApplicableLaw} from "../lib/applicableLaw";
 import React, { useState, useEffect } from 'react';
 import { auth } from '../lib/auth';
 import { documentSchemas, DocSchema, FormField } from '../lib/documentSchemas';
@@ -7,7 +9,9 @@ import { ExportMenu } from '../components/ExportMenu';
 import ReactMarkdown from 'react-markdown';
 import { motion } from "motion/react";
 
-export function Generator() {
+export function Generator({uid,workspace}:{uid:string;workspace:string}) {
+  const [law,setLaw,autoLaw]=useApplicableLaw(uid,workspace);
+  const [draftLaw,setDraftLaw]=useState<ApplicableLaw|null>(null);
   const [view, setView] = useState<'list' | 'create'>('list');
   const [documents, setDocuments] = useState<GeneratedDocument[]>([]);
   const [loadingList, setLoadingList] = useState(false);
@@ -48,6 +52,7 @@ export function Generator() {
     setGeneratedContent("");
     setErrors({});
     setCurrentDocId(null);
+    setDraftLaw(null);
     setView('create');
   };
 
@@ -58,6 +63,7 @@ export function Generator() {
       setFormData(doc.formData || {});
       setGeneratedContent(doc.content || "");
       setCurrentDocId(doc.id);
+      setDraftLaw(doc.applicableLaw||null);
       setStep(5);
       setView('create');
     }
@@ -88,13 +94,14 @@ export function Generator() {
   const handleGenerate = async () => {
     if (!selectedSchema || !auth.currentUser) return;
     setStep(4);
+    const selectedLaw=law;setDraftLaw(selectedLaw);
     setIsGenerating(true);
     try {
       const idToken = await auth.currentUser.getIdToken();
       const res = await fetch("/api/draft-document", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(idToken && { "Authorization": `Bearer ${idToken}` }) },
-        body: JSON.stringify({ schema: selectedSchema, formData })
+        body: JSON.stringify({ schema: selectedSchema, formData, applicableLaw:selectedLaw })
       });
       const data = await res.json();
       if(!res.ok||!data.document)throw Error();
@@ -109,7 +116,7 @@ export function Generator() {
           title: selectedSchema.title,
           formData,
           content: data.document,
-          status: 'draft'
+          status: 'draft', applicableLaw:selectedLaw
         });
         setCurrentDocId(docId);
         } catch {alert("Draft created, but cloud save failed. Download a copy.");}
@@ -192,6 +199,7 @@ export function Generator() {
             <motion.h1 layoutId="page-title" className="text-2xl font-serif text-gray-900 dark:text-neutral-100 mb-1">Smart Document Generation</motion.h1>
             <motion.p layoutId="page-description" className="text-[14px] text-gray-500 dark:text-neutral-400">Generate professional legal documents tailored to your needs.</motion.p>
           </div>
+          <ApplicableLawPicker value={law} onChange={setLaw} onAuto={autoLaw}/>
           <button onClick={handleStartNew} className="bg-black dark:bg-white text-white dark:text-black px-4 py-2 rounded-lg text-[14px] font-semibold flex items-center gap-2 hover:bg-gray-800 dark:hover:bg-gray-200 transition-colors">
             <Sparkles className="w-4 h-4" /> Create New
           </button>
@@ -237,6 +245,7 @@ export function Generator() {
           <ArrowLeft className="w-4 h-4" /> Back to Documents
         </button>
         
+        <div className="flex gap-3 items-center mb-3">{step<4&&<ApplicableLawPicker value={law} onChange={setLaw} onAuto={autoLaw}/>}<span className="text-xs text-gray-500">{step>=4?(draftLaw?lawLabel(draftLaw):"Original draft jurisdiction not recorded"):lawLabel(law)} · Draft for local legal review</span></div>
         {/* Progress Indicator */}
         <div className="flex items-center justify-between max-w-3xl mx-auto mb-4 relative">
           <div className="absolute left-0 top-1/2 -translate-y-1/2 w-full h-0.5 bg-gray-100 dark:bg-neutral-800 -z-10" />

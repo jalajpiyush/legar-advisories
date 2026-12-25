@@ -978,6 +978,38 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       if (body.action === "members") return json({ members: [] });
       return json({ error: "Ye workspace feature live backend par abhi uplabdh nahi hai." }, 501);
     }
+    // ----- 25 Dec updated zip compatibility -----
+    // Zip ka legal-updates server SQLite/OAuth par hai jo Workers par nahi
+    // chalta; page toote nahi isliye halke sachche jawab: feed khaali,
+    // background research/push configured nahi, preferences save ho jaati hain.
+    if (method === "GET" && path === "location-country") {
+      const cc = (req as any).cf?.country;
+      return json({ country: typeof cc === "string" && cc.length === 2 ? cc : null });
+    }
+    if (method === "POST" && path === "legal-updates") {
+      if (!user || !token) return json({ error: "Sign in again" }, 401);
+      const a = body.action;
+      if (a === "count") return json({ unread: 0 });
+      if (a === "status") {
+        const doc = (await fsGet(env, token, `users/${user.uid}`).catch(() => null)) || {};
+        return json({ items: [], profile: doc.legalUpdatesProfile || null,
+          researchEnabled: false, mailConfigured: false, mail: null,
+          verification: { googleGmail: false, googleApps: false, microsoft: false } });
+      }
+      if (a === "save") {
+        await fsPatch(env, token, `users/${user.uid}`, {
+          legalUpdatesProfile: { law: body.law || null, topics: Array.isArray(body.topics) ? body.topics.slice(0, 5) : [], enabled: !!body.enabled },
+        }).catch(() => false);
+        return json({ ok: true });
+      }
+      if (a === "publicStatus") return json({ enabled: false, sources: {}, profile: null });
+      if (a === "publicSave") return json({ ok: true });
+      if (a === "pushStatus") return json({ configured: false });
+      if (a === "pushSubscribe" || a === "pushUnsubscribe") return json({ ok: true });
+      if (a === "appStatus") return json({ apps: [] });
+      if (a === "seen" || a === "clear") return json({ ok: true });
+      return json({ error: "Ye connected-app feature live backend par abhi uplabdh nahi hai." }, 501);
+    }
     if (method === "POST" && path === "extract") {
       if (!user) return json({ error: "Unauthorized" }, 401);
       const form = await req.clone().formData().catch(() => null);
