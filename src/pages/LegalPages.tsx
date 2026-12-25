@@ -64,13 +64,19 @@ export function Privacy({ onBack }: { onBack: () => void }) {
       <p>We implement appropriate technical and organizational measures to protect your personal data against unauthorized or unlawful processing, accidental loss, destruction, or damage.</p>
       
       <h3>5. Technology Providers</h3>
-      <p>Your queries and uploaded documents may be processed by third-party technology providers (such as OpenAI or Google) to generate responses. These providers are bound by strict confidentiality and data processing agreements and do not use your data to train their public models.</p>
-      
-      <h3>6. User Rights (DPDP Act Compliance)</h3>
-      <p>Depending on your jurisdiction, you may have the right to access, correct, or delete your personal data. Users in India have rights under the Digital Personal Data Protection (DPDP) Act. To exercise these rights, please contact us.</p>
-      
-      <h3>7. Contact Us</h3>
-      <p>If you have any questions about this Privacy Policy, please contact us at privacy@legaladvisories.example.com.</p>
+      <p>Your queries and uploaded documents may be processed by third-party technology providers, such as OpenAI or Google, to generate responses. Share only information needed for your request. Review applicable provider policies before sharing confidential legal material.</p>
+
+      <h3>6. Connected accounts and Google user data</h3>
+      <p>Google sign-in is separate from optional Google Workspace connections. When a read-only connection is available and you authorize it, you can search your Gmail messages, Google Drive documents or Google Calendar events and select an item to attach to a chat. The access token is kept for the current session; sending a chat with a selected item shares that item with the AI provider to answer your request. Do not select or send confidential information without appropriate permission.</p>
+      <p>We are preparing an additional, opt-in Gmail legal-alert feature. It is not yet available to the public and will not be enabled until the applicable Google verification and security requirements are satisfied. It will request Gmail metadata access for a label you choose, using message labels, subjects, sender information and dates to identify relevant alerts. It will not read message bodies or attachments for automatic alerts or send mailbox metadata to the AI research provider. Public-law research will use your selected legal topics and jurisdiction.</p>
+      <p>For this planned alert feature, refresh credentials and alert data will be encrypted and associated with your signed-in account. Alerts are designed to expire after 30 days. You will be able to pause monitoring, disconnect the integration, and clear alert history. You can also revoke access directly in your Google Account. No automatic monitoring will begin without your explicit consent.</p>
+      <p>We do not sell Google user data, use it for advertising, or use it to train generalized AI models. We use Google user data only to provide or improve the user-facing features you authorize. Our use and transfer of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>, including its Limited Use requirements.</p>
+
+      <h3>7. User Rights</h3>
+      <p>Depending on your jurisdiction, you may have the right to access, correct, or delete your personal data. Users in India have rights under applicable data protection law. To request access or deletion, contact us using the details below.</p>
+
+      <h3>8. Contact Us</h3>
+      <p>For privacy questions or requests, email <a href="mailto:legaladvisoriesofficial@gmail.com">legaladvisoriesofficial@gmail.com</a> or visit our <a href="/contact">contact page</a>.</p>
     </LegalLayout>
   );
 }
