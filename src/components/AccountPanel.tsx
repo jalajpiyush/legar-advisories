@@ -1,12 +1,9 @@
-import {reviewDraft} from "./ChatApps"
-import {PersistentApps} from "./PersistentApps"
 import {auth} from "../lib/auth"
 import {OAuthProvider,GoogleAuthProvider,reauthenticateWithPopup} from "firebase/auth"
 import React, { useState, useRef, useEffect } from "react";
 import {
   authorize,
   configured,
-  googleWorkspacePermitted,
   forget,
   importChoice,
   initAccount,
@@ -36,7 +33,7 @@ export function AccountPanel({
   const session = sessions[provider];
   const microsoft=provider==="Outlook"||provider==="OneDrive"
   const issuer=microsoft?"microsoft.com":"google.com"
-  const linked=googleWorkspacePermitted(provider)&&auth.currentUser?.providerData.some(p=>p.providerId===issuer)
+  const linked=auth.currentUser?.providerData.some(p=>p.providerId===issuer)
   async function linkedSession():Promise<Session>{
     const user=auth.currentUser
     if(!user||!linked)throw Error("setup")
@@ -116,10 +113,7 @@ export function AccountPanel({
   }
   return (
     <>
-      <h2>Apps & connected accounts</h2>
-      {active&&<PersistentApps active={active}/>}
-      <section className="persistent-apps"><h3>Work in your apps</h3><p>Prepare and review the exact email, calendar event or document, then save it directly using the provider API or export it.</p><div className="toolrow">{[["Gmail draft",0],["Outlook draft",1],["Google Calendar event",2],["Apple Calendar event",3],["Word document",4]].map(([name,id])=><button key={id} onClick={()=>reviewDraft(Number(id),"","")}>{name}</button>)}</div></section>
-      <h3>Use an app in the current chat</h3>
+      <h2>Connected accounts</h2>
       <p>
         Read-only access for this chat session. Search your account, then select
         one item to attach. Sending the chat shares that item with the AI
@@ -179,7 +173,7 @@ export function AccountPanel({
         <article>
           <strong>Setup required</strong>
           <p>
-            This connection is available only after administrator setup and required scope verification. Ask your administrator to configure{" "}
+            Ask your administrator to configure{" "}
             {provider === "Outlook" || provider === "OneDrive"
               ? "Microsoft"
               : "Google"}{" "}
@@ -200,7 +194,7 @@ export function AccountPanel({
             })
           }
         >
-          Connect {provider} for this chat
+          Connect {provider}
         </button>
       ) : (
         <>

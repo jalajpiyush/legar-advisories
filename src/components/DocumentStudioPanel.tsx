@@ -1,4 +1,3 @@
-import {lawLabel,type ApplicableLaw} from "../lib/applicableLaw";
 import {printDraft} from "../lib/courtLayout"
 import "./studio.css";
 import remarkGfm from "remark-gfm";
@@ -19,7 +18,6 @@ import { exportToPDF, exportToWord, exportToMarkdown, exportToText } from '../li
 
 export interface DocumentStudioItem {
   id?: string;
-  applicableLaw?: ApplicableLaw;
   title: string;
   content: string;
   type?: string;
@@ -93,19 +91,6 @@ const BOILERPLATE_CLAUSES = [
   }
 ];
 
-// A document keeps the jurisdiction recorded when it was drafted, not whatever
-// country the workspace happens to select later. No default India terms.
-export function studioClauses(law?:ApplicableLaw){
- const label=law?lawLabel(law):"[GOVERNING JURISDICTION]";
- const generic=BOILERPLATE_CLAUSES.filter(c=>["confidentiality","force_majeure","indemnity"].includes(c.id));
- return [
-  {id:"jurisdiction",title:"Governing law",category:"Standard",summary:"Proposed governing law; confirm forum and local requirements.",clause:"\n\n### GOVERNING LAW\nThe parties propose "+label+" as the governing law of this agreement, subject to confirmation of the applicable legal requirements. [DISPUTE FORUM – TO BE AGREED]."},
-  {id:"disputes",title:"Dispute resolution",category:"Dispute",summary:"Negotiation and agreed dispute process; local review required.",clause:"\n\n### DISPUTE RESOLUTION\nThe parties agree to seek resolution through good-faith discussions. [AGREED DISPUTE RESOLUTION PROCESS AND FORUM – TO BE CONFIRMED]."},
-  {id:"severability",title:"Severability",category:"Standard",summary:"Proposed severability term for local review.",clause:"\n\n### SEVERABILITY\nIf any provision cannot be enforced under the governing law, the parties intend the remaining provisions to continue to the extent permitted. [LOCAL REVIEW REQUIRED]."},
-  ...generic
- ];
-}
-
 export function DocumentStudioPanel({
   document,
   isOpen,
@@ -160,7 +145,7 @@ export function DocumentStudioPanel({
 
   // Extract bracketed placeholders e.g. [PARTY NAME], [AMOUNT]
   const detectedPlaceholders = useMemo(() => {
-    const matches = content.match(/\[[^\]\n]{1,100}\]/g) || [];
+    const matches = content.match(/\[([A-Z0-9_\s\/\-\.,]+)\]/g) || [];
     return Array.from(new Set(matches));
   }, [content]);
 
@@ -171,9 +156,8 @@ export function DocumentStudioPanel({
 
   // Extract statutory citations
   const citationMatches = useMemo(() => {
-    if(document.applicableLaw?.country!=="IN")return [];
     return content.match(/(?:Section|Sec\.|Order|Article|Art\.)\s+\d+[\w\s()\-–,.]*(?:BNS|BNSS|IPC|CrPC|CPC|Negotiable Instruments Act|NI Act|Contract Act|Transfer of Property Act|TPA|Constitution|Arbitration)/gi) || [];
-  }, [content,document.applicableLaw?.country]);
+  }, [content]);
 
   const wordCount = content.trim().split(/\s+/).filter(Boolean).length;
   const charCount = content.length;
@@ -232,9 +216,37 @@ export function DocumentStudioPanel({
 
   // Quick fill sample data for demonstration / testing
   const handleAutofillDemoData = () => {
-    const newValues:Record<string,string>={...placeholderValues};
-    detectedPlaceholders.forEach(ph=>{
-      if(!newValues[ph])newValues[ph]="[DEMO ONLY – replace with actual "+ph.slice(1,-1)+"]";
+    const demoMap: Record<string, string> = {
+      '[CITY]': 'New Delhi',
+      '[CITY/FORUM, e.g., New Delhi]': 'New Delhi',
+      '[PLACE, e.g., New Delhi]': 'New Delhi',
+      '[FORUM]': 'High Court of Delhi',
+      '[AMOUNT]': '15,00,000',
+      '[AMOUNT IN WORDS]': 'Fifteen Lakhs',
+      '[DEPONENT FULL NAME]': 'Shri Rajesh Kumar Sharma',
+      '[FATHER/SPOUSE NAME]': 'Late Shri M. L. Sharma',
+      '[AGE]': '48',
+      '[FULL RESIDENTIAL ADDRESS]': 'B-4/12, Safdarjung Enclave, New Delhi - 110029',
+      '[DAY]': '14th',
+      '[MONTH]': 'October',
+      '[NOTICEE NAME]': 'Vikas Aggarwal, Managing Director',
+      '[CHEQUE NUMBER]': '004821',
+      '[DATE]': '15th September 2025',
+      '[BANK NAME]': 'State Bank of India, Parliament Street Branch'
+    };
+
+    const newValues: Record<string, string> = { ...placeholderValues };
+    detectedPlaceholders.forEach(ph => {
+      if (demoMap[ph]) {
+        newValues[ph] = demoMap[ph];
+      } else {
+        // Generic smart fallback
+        if (ph.toLowerCase().includes('name')) newValues[ph] = 'Shri Rajesh Sharma';
+        else if (ph.toLowerCase().includes('amount')) newValues[ph] = '12,50,000';
+        else if (ph.toLowerCase().includes('date')) newValues[ph] = new Date().toLocaleDateString('en-IN');
+        else if (ph.toLowerCase().includes('court') || ph.toLowerCase().includes('forum')) newValues[ph] = 'District Court, Saket';
+        else newValues[ph] = 'Customized Entry';
+      }
     });
     setPlaceholderValues(newValues);
   };
@@ -339,14 +351,14 @@ export function DocumentStudioPanel({
 
   // Filtered Boilerplates
   const filteredClauses = useMemo(() => {
-    return studioClauses(document.applicableLaw).filter(c => {
+    return BOILERPLATE_CLAUSES.filter(c => {
       const matchCat = clauseCategory === 'All' || c.category.toLowerCase() === clauseCategory.toLowerCase();
       const matchQuery = !clauseSearch.trim() || 
         c.title.toLowerCase().includes(clauseSearch.toLowerCase()) || 
         c.summary.toLowerCase().includes(clauseSearch.toLowerCase());
       return matchCat && matchQuery;
     });
-  }, [clauseCategory, clauseSearch,document.applicableLaw]);
+  }, [clauseCategory, clauseSearch]);
 
 
   const tools=[
@@ -625,10 +637,10 @@ export function DocumentStudioPanel({
                 </div>
                 <div>
                   <h3 className="text-xs font-bold text-blue-950 uppercase tracking-wider">
-                    {document.applicableLaw?lawLabel(document.applicableLaw):"Jurisdiction not recorded"} · Draft clause templates
+                    Standard Indian Law Boilerplate Clauses & Precedents
                   </h3>
                   <p className="text-[11px] text-blue-800">
-                    Review the selected clause and local requirements before use. Templates are not verified law.
+                    Click any clause card to append it directly into your drafted instrument.
                   </p>
                 </div>
               </div>

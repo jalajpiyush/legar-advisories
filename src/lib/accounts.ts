@@ -4,15 +4,7 @@ export type Provider =
 export type Choice = { id: string; name: string; type?: string; size?: string };
 const googleId = import.meta.env?.VITE_GOOGLE_CLIENT_ID;
 const microsoftId = import.meta.env?.VITE_MICROSOFT_CLIENT_ID;
-export function googleWorkspacePermitted(p:Provider){
-  return p==="Outlook"||p==="OneDrive"?import.meta.env?.VITE_MICROSOFT_WORKSPACE_SCOPES_VERIFIED==="1":import.meta.env?.VITE_GOOGLE_WORKSPACE_SCOPES_VERIFIED==="1";
-}
-// Reading message content and writing documents/events require distinct verified permissions.
-export function directWorkspacePermitted(p:Provider){
- return googleWorkspacePermitted(p)&&(p==="Outlook"||p==="OneDrive"?import.meta.env?.VITE_MICROSOFT_DIRECT_SCOPES_VERIFIED==="1":import.meta.env?.VITE_GOOGLE_DIRECT_SCOPES_VERIFIED==="1");
-}
 export function configured(p: Provider) {
-  if(!googleWorkspacePermitted(p))return false;
   return Boolean(p === "Outlook" || p === "OneDrive" ? microsoftId : googleId);
 }
 type Grant = {
@@ -62,11 +54,10 @@ export async function initAccount(p: Provider) {
   }
 }
 export type Session = { token: string; until: number };
-export async function authorize(p: Provider, explicitScope?:string): Promise<Session> {
-  if(!googleWorkspacePermitted(p))throw Error("This provider permission is unavailable until verification is complete.");
+export async function authorize(p: Provider): Promise<Session> {
   if (p === "Outlook" || p === "OneDrive") {
     const result = await ms!.acquireTokenPopup({
-      scopes: [explicitScope||(p === "OneDrive" ? "Files.Read" : "Mail.Read")],
+      scopes: [p === "OneDrive" ? "Files.Read" : "Mail.Read"],
       prompt: "select_account",
     });
     return {
@@ -74,13 +65,13 @@ export async function authorize(p: Provider, explicitScope?:string): Promise<Ses
       until: result.expiresOn?.getTime() || Date.now() + 300000,
     };
   }
-  const scope = explicitScope || (
+  const scope =
     "https://www.googleapis.com/auth/" +
     (p === "Gmail"
       ? "gmail.readonly"
       : p === "Google Calendar"
         ? "calendar.events.readonly"
-        : "drive.readonly"));
+        : "drive.readonly");
   return new Promise((resolve, reject) => {
     gis!
       .initTokenClient({

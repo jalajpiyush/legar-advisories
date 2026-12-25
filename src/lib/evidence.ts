@@ -3,7 +3,6 @@ export type Evidence = {
   url?: string;
   passage: string;
   line?: number;
-  officialSource?: boolean;
 };
 export type SourceFile = { name: string; text: string };
 export function safeLink(raw: unknown) {

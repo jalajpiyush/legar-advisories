@@ -1,5 +1,3 @@
-import {ApplicableLawPicker,useApplicableLaw} from "../components/ApplicableLaw";
-import {ApplicableLaw,lawContext,lawLabel} from "../lib/applicableLaw";
 import {FilePreview} from "../components/FilePreview"
 import {readChat} from "../lib/readChat"
 import {Credits} from '../components/FeedbackButtons'
@@ -154,7 +152,6 @@ export function Dashboard({ bar, workspace,
     if (onAudienceModeChange) onAudienceModeChange(mode);
   };
 
-  const [applicableLaw,setApplicableLaw,autoLaw]=useApplicableLaw(user?.uid,workspace);
   const [verificationSent, setVerificationSent] = useState(false);
   const [isIncognito, setIsIncognito] = useState(false);
   const chatRole = 'general';
@@ -300,7 +297,7 @@ export function Dashboard({ bar, workspace,
     if (isVoiceMode) {
       stopVoiceMode();
     } else {
-      let initialContext = "You are a bilingual voice assistant fluent in both English and Hinglish (Hindi-English mix). Use a respectful, conversational tone. "+lawContext(applicableLaw);
+      let initialContext = "You are a bilingual voice assistant fluent in both English and Hinglish (Hindi-English mix). Use a respectful, conversational tone. ";
       if (uploadedFiles && uploadedFiles.length > 0) {
         initialContext += "User uploaded documents: " + uploadedFiles.map(f => f.name).join(", ");
       }
@@ -408,12 +405,12 @@ export function Dashboard({ bar, workspace,
   const [isLoading, setIsLoading] = useState(false);
   useEffect(() => { isLoadingRef.current = isLoading; }, [isLoading]);
   const [freshReceipt,fresh]=useState<string>()
-  const [chatHistory, setChatHistory] = useState<{role: 'user' | 'model', content: string, citations?: CitationData[] | any[], model?: string, displayText?:string, elapsed?:number, sources?:Evidence[], suggestions?:string, requested?:boolean, receipt?:string, roleName?: string, applicableLaw?:ApplicableLaw}[]>([]);
+  const [chatHistory, setChatHistory] = useState<{role: 'user' | 'model', content: string, citations?: CitationData[] | any[], model?: string, displayText?:string, elapsed?:number, sources?:Evidence[], suggestions?:string, requested?:boolean, receipt?:string, roleName?: string}[]>([]);
 
   const [matter,setMatter]=useState("");
   const [client,setClient]=useState("");
   const [mode,setMode]=useState("Standard");
-  const [useWeb,web]=useState(true);
+  const [useWeb,web]=useState(false);
   const [tool,display]=useState<"connections"|"skills"|null>(null);
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{
@@ -539,7 +536,7 @@ export function Dashboard({ bar, workspace,
       setIsStudioOpen(false);setActiveStudioDoc(null);fresh(undefined);
       setIsIncognito(false);
       cancelChat();
-      selectDestination(null);setPanel("");setFormat("");setMode("Standard");web(true);setPrompt("");setUploadedFiles([]);
+      selectDestination(null);setPanel("");setFormat("");setMode("Standard");web(false);setPrompt("");setUploadedFiles([]);
       const item = getHistoryItem(currentChatId);
       if (item && item.messages) {
         setChatHistory((Array.isArray(item.messages) ? item.messages : []).filter((m: any) => m && typeof m.content === 'string') as any[]);
@@ -583,7 +580,7 @@ export function Dashboard({ bar, workspace,
   const handleNewChat = () => {
     fresh(undefined);setActiveStudioDoc(null);setIsStudioOpen(false);
     cancelChat();
-    selectDestination(null);setMatter("");setClient("");setMode("Standard");web(true); setPanel(""); setFormat("");
+    selectDestination(null);setMatter("");setClient("");setMode("Standard");web(false); setPanel(""); setFormat("");
     setChatHistory([]);
     setCurrentHistoryId(null);
     setPrompt("");
@@ -650,15 +647,13 @@ export function Dashboard({ bar, workspace,
        console.log("[CHAT] request started for Voice Mode");
     }
 
-    const requestLaw=applicableLaw;
     const currentPrompt = currentPromptText || "Please review the attached file(s).";
     const currentFiles = [...uploadedFiles];
-    const requestWeb=useWeb&&!isIncognito&&mode!=="Local only"&&mode!=="Ask my files"&&!currentFiles.length;
     
     const controller = new AbortController();
     pendingChat.current = controller;
     streamText("");setChatError("");
-    const timeoutId = setTimeout(() => controller.abort(), requestWeb ? 85000 : 40000);
+    const timeoutId = setTimeout(() => controller.abort(), 40000);
     setIsLoading(true);
 
     try {
@@ -720,13 +715,12 @@ export function Dashboard({ bar, workspace,
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
           messages: [...chatHistory.map(({role,content,displayText})=>({role,content:displayText||content})), userMessage],
-          stream:true,incognito: isIncognito, useWeb:requestWeb,
+          stream:true,incognito: isIncognito, useWeb,
           files: fileParts,
           role: chatRole,
-          applicableLaw:requestLaw,
           localOnly:mode==='Local only',
           practiceSettings: {
-            jurisdiction: lawLabel(requestLaw),
+            jurisdiction: localStorage.getItem('legal_advisories_jurisdiction') || 'Supreme Court of India',
             criminalRegime: localStorage.getItem('legal_advisories_criminal_regime') || 'concordance',
             citationStyle: localStorage.getItem('legal_advisories_citation_style') || 'formal'
           }
@@ -756,20 +750,19 @@ export function Dashboard({ bar, workspace,
       // CRITICAL: Document Studio only auto-opens when drafting an instrument, not for everyday conversations
       const parsedDoc = parseLegalDocument(aiContent, currentPrompt, chatRole);
       if (parsedDoc.isDraft && destination===null) {
-        setActiveStudioDoc({ id:String(chatHistory.length+1),title: parsedDoc.title, content: parsedDoc.cleanContent, applicableLaw:requestLaw });
+        setActiveStudioDoc({ id:String(chatHistory.length+1),title: parsedDoc.title, content: parsedDoc.cleanContent });
         if (window.innerWidth >= 1024) {
           setIsStudioOpen(true);
         }
       }
 
       // Structured Indian statutory citation extraction
-      const extractedCitations = requestLaw.country==="IN"&&!requestWeb&&!roleName.startsWith("General guidance")?extractCitationsFromContent(aiContent):[];
+      const extractedCitations = extractCitationsFromContent(aiContent);
       const modelMsg = { 
         role: 'model' as const, 
         content: aiContent, 
         citations: extractedCitations,
-        applicableLaw:requestLaw,
-        sources:data.message?.sources||[],suggestions:data.message?.suggestions,requested:requestWeb&&!roleName.startsWith("General guidance"),
+        sources:data.message?.sources||[],suggestions:data.message?.suggestions,requested:useWeb,
         model: modelUsed,
         elapsed: performance.now()-started,
         receipt:data.message?.receipt, roleName: roleName
@@ -902,7 +895,6 @@ export function Dashboard({ bar, workspace,
             : 'pt-24 [@media(max-height:500px)]:pt-16 md:pt-16 px-4 md:px-8 w-full pb-6 relative'
         }`}
       >
-        {bar&&toolPortal(<ApplicableLawPicker value={applicableLaw} onChange={setApplicableLaw} onAuto={autoLaw}/>,bar)}
         {bar&&toolPortal(<details className="conversation-tools" onBlur={e=>{if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget as Node))e.currentTarget.open=false}} onKeyDown={e=>{if(e.key==="Escape")e.currentTarget.open=false}}>
           <summary title="Chat options" aria-label="Chat options">{isIncognito?<VenetianMask size={17}/>:<MoreHorizontal size={17}/>}</summary>
           <div className="inline-tools">
@@ -982,7 +974,7 @@ ${msg.content}`).join('\n\n---\n\n')}
         <div className="chat-stream w-full max-w-[800px] mb-8 space-y-7">
           {chatHistory.map((msg, idx) => {
             const docInfo = parseLegalDocument(msg.content);
-            const citations = msg.requested||msg.applicableLaw&&msg.applicableLaw.country!=="IN" ? [] : (msg.citations && msg.citations.length > 0) 
+            const citations = (msg.citations && msg.citations.length > 0) 
               ? msg.citations 
               : extractCitationsFromContent(msg.content);
 
@@ -1000,7 +992,7 @@ ${msg.content}`).join('\n\n---\n\n')}
             return (
               <div key={idx} className="w-full space-y-3 text-left">
                 {/* Header identity */}
-                <div className="chat-meta"><BrainCircuit size={15}/> {msg.applicableLaw&&<span>{lawLabel(msg.applicableLaw)}</span>} {msg.elapsed!=null && <span>Responded in {(msg.elapsed/1000).toFixed(1)}s</span>}</div>
+                <div className="chat-meta"><BrainCircuit size={15}/> {msg.elapsed!=null && <span>Responded in {(msg.elapsed/1000).toFixed(1)}s</span>}</div>
 
                 {/* Drafted Legal Instrument Banner (if detected) */}
                 {docInfo.isLegalDoc && (
@@ -1021,7 +1013,7 @@ ${msg.content}`).join('\n\n---\n\n')}
                     <button
                       type="button"
                       onClick={() => {
-                        setActiveStudioDoc(prev=>prev?.id===String(idx)?prev:{ id:String(idx),title: docInfo.title, content: docInfo.cleanContent, applicableLaw:msg.applicableLaw });
+                        setActiveStudioDoc(prev=>prev?.id===String(idx)?prev:{ id:String(idx),title: docInfo.title, content: docInfo.cleanContent });
                         setIsStudioOpen(true);
                       }}
                       className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
@@ -1067,7 +1059,7 @@ ${msg.content}`).join('\n\n---\n\n')}
                   })()}
                 </div>
 
-                <Sources sources={msg.sources} requested={msg.requested&&!msg.roleName?.startsWith("General guidance")} suggestions={msg.suggestions}/>
+                <Sources sources={msg.sources} requested={msg.requested} suggestions={msg.suggestions}/>
                 {!!citations?.length&&<small>Statutes mentioned · Check the current text before relying on them.</small>}
                 {citations && citations.length > 0 && (
                   <div className="pt-2">
@@ -1131,7 +1123,7 @@ ${msg.content}`).join('\n\n---\n\n')}
 
                   {msg.roleName&&msg.model!=="safety"&&<details className="reply-more"><summary aria-label="More response options"><MoreHorizontal size={16}/></summary>
                 {msg.roleName && msg.model!=="safety" && <div className="chat-actions">
-                  <button title="Edit in Studio" onClick={()=>{setActiveStudioDoc(prev=>prev?.id===String(idx)?prev:{id:String(idx),title:docInfo.isLegalDoc?docInfo.title:"Response draft",content:docInfo.cleanContent||msg.content,applicableLaw:msg.applicableLaw});setIsStudioOpen(true)}}><FileText size={15}/><span>Edit in Studio</span></button>
+                  <button title="Edit in Studio" onClick={()=>{setActiveStudioDoc(prev=>prev?.id===String(idx)?prev:{id:String(idx),title:docInfo.isLegalDoc?docInfo.title:"Response draft",content:docInfo.cleanContent||msg.content});setIsStudioOpen(true)}}><FileText size={15}/><span>Edit in Studio</span></button>
                   <button title="Download Word" onClick={()=>saveChatWord("Legal Advisories",msg.content)}><ChatMark id={4}/><span>Download Word</span></button>
                   <button title="Use in apps" onClick={()=>window.dispatchEvent(new CustomEvent("navigate",{detail:{page:"integrations",draft:{title:"Legal Advisories",content:msg.content}}}))}><ChatMark id={0}/><ChatMark id={1}/><span>Use in apps</span></button>
                 </div>}
@@ -1157,7 +1149,7 @@ ${msg.content}`).join('\n\n---\n\n')}
           }}/>}
           <div hidden={tool!=="connections"}><AccountPanel active={tool==="connections"} attach={file=>{setUploadedFiles(old=>[...old,file]);display(null)}}/></div>
         </dialog>,document.body)}
-        {mode!=="Standard"&&<button className="active-mode" onClick={()=>{if(exitPrivate()){setMode("Standard");web(true)}}}>{mode} ×</button>}
+        {mode!=="Standard"&&<button className="active-mode" onClick={()=>{if(exitPrivate()){setMode("Standard");web(false)}}}>{mode} ×</button>}
         {chatError&&<div className="send-notice" role="alert"><span>{chatError}</span><button onClick={()=>{setChatError("");textareaRef.current?.focus()}} aria-label="Dismiss error"><X size={16}/></button></div>}
         <div className="chat-box dark:bg-neutral-950 border border-gray-200 dark:border-neutral-800/80 rounded-xl sm:rounded-2xl p-3 sm:p-4 flex flex-col relative focus-within:ring-2 focus-within:ring-gray-200 dark:ring-neutral-800 dark:focus-within:ring-neutral-700 transition-all shadow-[0_2px_12px_rgb(0,0,0,0.02)]">
           {uploadedFiles.length > 0 && (
@@ -1173,7 +1165,7 @@ ${msg.content}`).join('\n\n---\n\n')}
               ))}
             </div>
           )}
-          {useWeb&&!isIncognito&&!uploadedFiles.length&&mode!=="Local only"&&mode!=="Ask my files"&&<button title="Search official sources for the selected law; avoid confidential details." className="web-token" onClick={()=>{web(false);if(mode==="Deep research")setMode("Standard")}}>Official legal research on ×</button>}
+          {useWeb&&<button className="web-token" onClick={()=>{web(false);if(mode==="Deep research")setMode("Standard")}}>Web sources enabled ×</button>}
           {destination!==null && <div className="selected-destination">
             <button className="app-token" onClick={()=>selectDestination(null)} title="Remove selected app"><ChatMark id={destination}/>{destinations[destination]}<X size={13}/></button>
             {prompt.trim() && !uploadedFiles.length
@@ -1257,10 +1249,10 @@ ${msg.content}`).join('\n\n---\n\n')}
                 {mode==="Standard" && suggest(prompt) && <small>Suggested mode · {suggest(prompt)}</small>}
                 <label>Working mode<select value={mode} onChange={e=>{if(e.target.value==="Tasker"){window.dispatchEvent(new CustomEvent("navigate",{detail:"tasker"}));return}
                   if(!exitPrivate())return
-                  setMode(e.target.value);web(!["Local only","Ask my files","Review","Compare"].includes(e.target.value))
+                  setMode(e.target.value);web(e.target.value==="Deep research")
                   if(e.target.value==="Local only"){setIsIncognito(true);try{sessionStorage.removeItem(draftKey)}catch{}}}}>{["Standard","Quick answer","Deep research","Draft","Review","Compare","Ask my files","Tasker","Local only"].map(m=><option value={m} key={m}>{m==="Local only"?"Private · local only":m}</option>)}</select></label>
                 <button disabled={["Local only","Ask my files","Deep research"].includes(mode)} aria-pressed={useWeb} onClick={()=>web(!useWeb)}>Web sources {useWeb?"on":"off"}</button>
-                <small>Official legal research may send anonymized legal search queries to OpenAI. Do not enter confidential details while research is on. Attached files, incognito and local-only chats do not auto-search.</small><hr/>Response style
+                <small>Web search may send queries derived from this chat to a search provider.</small><hr/>Response style
                 {["","Concise","Detailed","Checklist"].map(v=><button key={v} aria-pressed={format===v} onClick={()=>{setFormat(v);setPanel("")}}>{v||"Default"}</button>)}
               </div>}
             </div>

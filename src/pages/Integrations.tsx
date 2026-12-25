@@ -1,6 +1,3 @@
-import {authorizeAction,directAction,type DirectTarget} from "../lib/accountActions";
-import {auth} from "../lib/auth";
-import {directWorkspacePermitted} from "../lib/accounts";
 import { IntegrationHead } from "./Collections";
 import { Mark } from "../components/AppMarks";
 import React, { useState } from "react";
@@ -61,10 +58,9 @@ export function Integrations({
     [recipient, address] = useState(""),
     [minutes, duration] = useState(30),
     [when, date] = useState(initial?.when || ""),
-    [status, say] = useState(""),[directBusy,setDirectBusy]=useState(false),[approve,setApprove]=useState(false),[cloudTarget,setCloudTarget]=useState<"Google Drive"|"OneDrive">("OneDrive");
+    [status, say] = useState("");
   const calendar = selected === 2 || selected === 3;
   const external = selected < 3;
-  const directAllowed=[0,1,2,4].includes(selected)&&directWorkspacePermitted(selected===4?cloudTarget:apps[selected][0] as DirectTarget);
   async function run(e: React.FormEvent) {
     e.preventDefault();
     say("");
@@ -153,24 +149,6 @@ export function Integrations({
       );
     }
   }
-  async function runDirect(){
-    if(!approve||!auth.currentUser||directBusy||!directAllowed)return;
-    if(!title.trim()||(!calendar&&!body.trim())||(calendar&&!when)){say("Complete and review the draft first.");return}
-    const target:DirectTarget=selected===4?cloudTarget:apps[selected][0] as DirectTarget;
-    setDirectBusy(true);say("");
-    try{
-      const session=await authorizeAction(target);
-      let file:Blob|undefined;
-      if(selected===4){
-        const {Document,Paragraph,Packer,HeadingLevel}=await import("docx");
-        file=await Packer.toBlob(new Document({sections:[{children:[new Paragraph({text:title,heading:HeadingLevel.TITLE}),...body.split(/\r?\n/).map(text=>new Paragraph(text))]}]}));
-      }
-      const result=await directAction(target,session,{title,body,recipient,when,minutes,file,filename:title+".docx"});
-      say(selected<2?"Draft saved directly in "+target+". It was not sent.":selected===2?"Private calendar event created. No guests invited.":"Editable Word document saved in "+target+".");
-      setApprove(false);
-    }catch(e:any){say(e.message||"Provider did not confirm the action.")}
-    finally{setDirectBusy(false)}
-  }
   return (
     <div className="connections">
       <div className="connect-wrap">
@@ -199,7 +177,7 @@ export function Integrations({
               aria-pressed={selected === i}
               onClick={() => {
                 pick(i);
-                say("");setApprove(false);
+                say("");
               }}
             >
               <Mark id={i} />
@@ -210,7 +188,7 @@ export function Integrations({
             </button>
           ))}
         </div>
-        <form onSubmit={run} onChange={e => {if(!(e.target instanceof HTMLInputElement&&e.target.type==="checkbox")){say("");setApprove(false)}}}>
+        <form onSubmit={run} onChange={() => say("")}>
           <h2 key={selected}>{apps[selected][0]}</h2>
           {selected!==5 && <label>
             {selected<2?"Subject":"Title"}
@@ -262,14 +240,6 @@ export function Integrations({
               <Download />
             )}
           </button>
-          {initial&&auth.currentUser&&[0,1,2,4].includes(selected)&&<section className="direct-account-action">
-            <h3>Work directly in your account</h3>
-            {selected===4&&<label>Save Word document to<select value={cloudTarget} onChange={e=>{setCloudTarget(e.target.value as "Google Drive"|"OneDrive");setApprove(false)}}><option>OneDrive</option><option>Google Drive</option></select></label>}
-            <p>{selected<2?"Create an unsent draft in your mailbox.":selected===2?"Create a private event on your primary calendar. No attendees invited.":"Save a new editable Word file in your chosen drive. No existing file is overwritten."} The provider will request action-specific access if needed.</p>
-            <p>{!directAllowed?"Direct write authorization is pending provider verification. You can still open a draft or download the file without connecting an account.":""}</p>
-            <label style={{display:"flex",gap:8,alignItems:"flex-start"}}><input disabled={!directAllowed} type="checkbox" style={{width:"auto"}} checked={approve} onChange={e=>{e.stopPropagation();setApprove(e.target.checked)}}/>I reviewed this exact content and approve the account action.</label>
-            <button type="button" disabled={!approve||directBusy||!directAllowed} onClick={runDirect}>{directBusy?"Waiting for confirmation…":selected<2?"Create draft in account":selected===2?"Create calendar event":"Save document to drive"}</button>
-          </section>}
           <div role="status">{status}</div>
         </form>
       </div>

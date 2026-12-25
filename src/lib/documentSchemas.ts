@@ -115,19 +115,6 @@ documentRegistry.register({
   ]
 });
 
-documentRegistry.register({
-  id: 'custom-jurisdiction-draft',
-  category: 'Worldwide drafting',
-  title: 'Custom legal document',
-  description: 'Draft a notice, agreement, report, letter or other instrument for the selected country and region. Local execution requirements need review.',
-  fields: [
-    {id:'documentTitle',label:'Document type or title',type:'text',required:true,section:'Document details'},
-    {id:'purpose',label:'Purpose and facts',type:'textarea',required:true,section:'Document details'},
-    {id:'parties',label:'Parties / recipient (optional)',type:'textarea',section:'Document details'},
-    {id:'terms',label:'Requested terms or outcome (optional)',type:'textarea',section:'Document details'},
-    {id:'language',label:'Language (optional)',type:'text',section:'Document details'},
-  ]
-});
 // For backward compatibility during migration
 export const documentSchemas = documentRegistry.getAllSchemas();
 export type DocSchema = DocumentSchema;

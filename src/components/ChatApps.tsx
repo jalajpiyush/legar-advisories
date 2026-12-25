@@ -16,7 +16,7 @@ export function AppPicker({query,active,choose,close,tools}: {
 }) {
   const matches = matchingApps(query);
   return <div className="picker-menu" role="group" aria-label="Choose an app">
-    <div className="app-choices"><button onClick={()=>tools("connections")}>Connect apps</button><button onClick={()=>tools("skills")}>My skills</button></div>
+    <div className="app-choices"><button onClick={()=>tools("connections")}>Connected accounts</button><button onClick={()=>tools("skills")}>My skills</button></div>
     <header>Use the next reply in<button onClick={close} aria-label="Close app picker"><X size={15}/></button></header>
     {matches.map((id,index)=><button key={id} data-active={index===active} onClick={()=>choose(id)}>
       <Mark id={id}/><span>{destinations[id]}<small>{actions[id]}</small></span><ArrowUpRight size={14}/>

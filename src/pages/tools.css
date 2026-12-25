@@ -247,5 +247,3 @@
     animation: none;
   }
 }
-
-.answer-sources.compact-sources{padding:4px 0;background:transparent;border:0;box-shadow:none;font-size:12px}.compact-sources summary{width:max-content;cursor:pointer;list-style:none;border:1px solid #8885;border-radius:20px;padding:5px 10px;color:var(--muted,#888);font-weight:500}.compact-sources summary::-webkit-details-marker{display:none}.compact-sources summary::after{content:"  ▾"}.compact-sources[open] summary::after{content:"  ▴"}.compact-sources[open]{padding-bottom:8px}.compact-sources[open]>div{margin-top:9px}

@@ -1,7 +1,3 @@
-import {ApplicableLawPicker,useApplicableLaw} from "../components/ApplicableLaw";
-import {Sources} from "../components/Sources";
-import {lawLabel} from "../lib/applicableLaw";
-import type {Evidence} from "../lib/evidence";
 import React, { useEffect, useState } from 'react';
 import { pushScoped, syncScopedList } from '../lib/cloudStore';
 import { Search, BookOpen, Scale, FileText, Bookmark, Bell, FileDown, Loader2, Sparkles, ChevronRight, Library } from 'lucide-react';
@@ -9,16 +5,13 @@ import ReactMarkdown from 'react-markdown';
 import { auth } from '../lib/auth';
 import { motion } from "motion/react";
 
-export function LegalResearch({scope,uid,workspace}:{scope:string;uid:string;workspace:string}) {
-  const [law,setLaw,autoLaw]=useApplicableLaw(uid,workspace);
-  const [sources,setSources]=useState<Evidence[]>([]);
-  const [resultLaw,setResultLaw]=useState("");
-  const [reports,remember]=useState<{query:string;result:string;sources?:Evidence[];law?:string}[]>(()=>{try{return JSON.parse(localStorage.getItem(scope)||"[]")}catch{return []}});
+export function LegalResearch({scope}:{scope:string}) {
+  const [reports,remember]=useState<{query:string;result:string}[]>(()=>{try{return JSON.parse(localStorage.getItem(scope)||"[]")}catch{return []}});
   const [failure,warn]=useState("");
   useEffect(()=>{void syncScopedList<{query:string;result:string}>(scope,remember,r=>r.result)},[scope]);
   function save(){
     if(!result)return;
-    const next=[{query,result,sources,law:resultLaw},...reports.filter(r=>r.result!==result)];
+    const next=[{query,result},...reports.filter(r=>r.result!==result)];
     try{localStorage.setItem(scope,JSON.stringify(next));pushScoped(scope,JSON.stringify(next));remember(next)}catch{warn("Could not save in browser storage.")}
   }
   const [activeTab, setActiveTab] = useState<'ai' | 'acts' | 'cases' | 'updates'>('ai');
@@ -31,7 +24,7 @@ export function LegalResearch({scope,uid,workspace}:{scope:string;uid:string;wor
     if (!query.trim()) return;
     
     warn("");setIsLoading(true);
-    setResult(null);setSources([]);setResultLaw(lawLabel(law));
+    setResult(null);
     try {
       const token = await auth.currentUser?.getIdToken();
       const res = await fetch('/api/research', {
@@ -40,14 +33,14 @@ export function LegalResearch({scope,uid,workspace}:{scope:string;uid:string;wor
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
-        body: JSON.stringify({ query,applicableLaw:law })
+        body: JSON.stringify({ query })
       });
       
       if (res.ok) {
         const data = await res.json();
-        if(!data.result)throw Error();setResult(data.result);setSources(data.sources||[]);
+        if(!data.result)throw Error();setResult(data.result);
       } else {
-        const data=await res.json().catch(()=>({}));warn(data.error||"Research unavailable. Please retry later.");
+        warn("Research unavailable. Please retry later.");
       }
     } catch (err) {
       console.error(err);
@@ -71,7 +64,7 @@ export function LegalResearch({scope,uid,workspace}:{scope:string;uid:string;wor
               <Scale className="h-6 w-6 text-[var(--ink)]" />
               Legal Advisories Research
             </motion.h1>
-            <motion.p layoutId="page-description" className="mt-1 text-sm text-neutral-500">Search public official legal sources for the selected jurisdiction. Do not enter personal or confidential details.</motion.p>
+            <motion.p layoutId="page-description" className="mt-1 text-sm text-neutral-500">Search laws, analyze cases, and generate comprehensive research reports.</motion.p>
           </div>
           
           <div className="flex flex-wrap bg-neutral-100 p-1 rounded-lg dark:bg-neutral-800">
@@ -135,7 +128,7 @@ export function LegalResearch({scope,uid,workspace}:{scope:string;uid:string;wor
                     <Bookmark className="h-4 w-4 text-[var(--ink)]" />
                     Saved Research
                   </h3>
-                  {reports.length>0 ? reports.map((r,i)=><button className="block py-2 text-left" key={i} onClick={()=>{setQuery(r.query);setResult(r.result);setSources(r.sources||[]);setResultLaw(r.law||"Previous research");warn("")}}>{r.query}</button>) : <div className="flex flex-col items-center justify-center h-40 text-center">
+                  {reports.length>0 ? reports.map((r,i)=><button className="block py-2 text-left" key={i} onClick={()=>{setQuery(r.query);setResult(r.result);warn("")}}>{r.query}</button>) : <div className="flex flex-col items-center justify-center h-40 text-center">
                     <FileText className="h-8 w-8 text-neutral-300 mb-2" />
                     <p className="text-sm text-neutral-500">No saved reports yet.</p>
                   </div>}
@@ -180,7 +173,7 @@ export function LegalResearch({scope,uid,workspace}:{scope:string;uid:string;wor
 
                     {result && (
                       <div className="prose prose-neutral dark:prose-invert max-w-none prose-headings:font-serif prose-headings:text-[var(--ink)] prose-h2:border-b prose-h2:border-neutral-100 prose-h2:pb-2">
-                        <p>{resultLaw}</p><ReactMarkdown>{result}</ReactMarkdown><Sources sources={sources} requested/>
+                        <ReactMarkdown>{result}</ReactMarkdown>
                       </div>
                     )}
                   </div>

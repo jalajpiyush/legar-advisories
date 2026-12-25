@@ -1,11 +1,9 @@
-import type {ApplicableLaw} from "./applicableLaw";
 import { db } from './auth';
 import { collection, doc, setDoc, getDocs, getDoc, query, where, orderBy, serverTimestamp } from 'firebase/firestore';
 
 export interface GeneratedDocument {
   id: string;
   schemaId: string;
-  applicableLaw?: ApplicableLaw;
   title: string;
   formData: any;
   content: string;
