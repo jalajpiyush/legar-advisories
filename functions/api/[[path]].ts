@@ -1059,8 +1059,13 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
     // Koi nakli alert nahi: khabar asal RSS se aati hai, pasand ke topic par.
     // Push (VAPID) aur Gmail alert ke liye keys nahi hain, woh seema saaf hai.
     if (method === "GET" && path === "location-country") {
-      const cc = (req as any).cf?.country;
-      return json({ country: typeof cc === "string" && cc.length === 2 ? cc : null });
+      // Visitor ka desh Cloudflare request se (bina GPS/permission ke), taaki
+      // pehli baar default mein wahi desh select ho: India se khole to India,
+      // US se khole to US. XX (unknown) / T1 (Tor) par null, frontend file
+      // wala default rakhta hai.
+      const raw = (req as any).cf?.country || req.headers.get("cf-ipcountry") || "";
+      const cc = String(raw).toUpperCase();
+      return json({ country: /^[A-Z]{2}$/.test(cc) && cc !== "XX" && cc !== "T1" ? cc : null });
     }
     if (method === "POST" && path === "legal-updates") {
       if (!user || !token) return json({ error: "Sign in again" }, 401);

@@ -1,13 +1,20 @@
 import React,{useEffect,useRef,useState} from "react";
 import {ChevronDown,X,ArrowUpRight} from "lucide-react";
 import {ApplicableLaw,countries,countryName,defaultLaw,flag,jurisdictions,lawStorageKey,legalSources,readSavedLaw,validCountry,browserCountry,effectiveLaw,validateLaw} from "../lib/applicableLaw";
+import {pullCloud,pushCloud} from "../lib/cloudStore";
 import "./applicable-law.css";
 
+// Default desh: pehli baar visitor jis desh se site khole, wahi desh apne
+// aap select hota hai (Cloudflare request country, bina GPS/permission ke).
+// User khud desh badle to woh pasand is device par aur login ho to account
+// mein bhi save rehti hai; auto-detect use kabhi nahi badalta.
 export function useApplicableLaw(uid:string|undefined,workspace:string){
  const key=lawStorageKey(uid,workspace);
+ const cloudKey=("applicable-law-"+workspace).replace(/[^a-zA-Z0-9_-]/g,"_").slice(0,60);
  const [saved,setSaved]=useState<{key:string;value:ApplicableLaw|null}>(()=>({key,value:readSavedLaw(key,localStorage)}));
  const [detected,setDetected]=useState(()=>browserCountry(Intl.DateTimeFormat().resolvedOptions().timeZone,navigator.language));
  const manual=saved.key===key?saved.value:readSavedLaw(key,localStorage);
+ const changedAt=useRef(0);
  useEffect(()=>{
    if(manual)return;
    const controller=new AbortController();
@@ -16,9 +23,24 @@ export function useApplicableLaw(uid:string|undefined,workspace:string){
    }).catch(()=>{});
    return ()=>controller.abort();
  },[key,manual]);
+ useEffect(()=>{
+   if(!uid)return;
+   let live=true;
+   const startedAt=Date.now();
+   pullCloud(cloudKey).then(raw=>{
+     if(!live||changedAt.current>startedAt)return;
+     if(raw==="auto"){try{localStorage.removeItem(key)}catch{}setSaved({key,value:null});return}
+     let accountLaw:ApplicableLaw|null=null;
+     try{accountLaw=validateLaw(JSON.parse(raw||"null"))}catch{}
+     if(accountLaw){try{localStorage.setItem(key,JSON.stringify(accountLaw))}catch{}setSaved({key,value:accountLaw});return}
+     const local=readSavedLaw(key,localStorage);
+     if(local)pushCloud(cloudKey,JSON.stringify(local));
+   }).catch(()=>{});
+   return ()=>{live=false};
+ },[uid,key,cloudKey]);
  const value=effectiveLaw(manual,detected);
- const apply=(next:ApplicableLaw)=>{try{localStorage.setItem(key,JSON.stringify(next))}catch{}setSaved({key,value:next})};
- const auto=()=>{try{localStorage.removeItem(key)}catch{}setSaved({key,value:null})};
+ const apply=(next:ApplicableLaw)=>{changedAt.current=Date.now();try{localStorage.setItem(key,JSON.stringify(next))}catch{}setSaved({key,value:next});if(uid)pushCloud(cloudKey,JSON.stringify(next))};
+ const auto=()=>{changedAt.current=Date.now();try{localStorage.removeItem(key)}catch{}setSaved({key,value:null});if(uid)pushCloud(cloudKey,"auto")};
  return [value,apply,auto] as const;
 }
 export function ApplicableLawPicker({value,onChange,onAuto}:{value:ApplicableLaw;onChange:(law:ApplicableLaw)=>void;onAuto?:()=>void}){
