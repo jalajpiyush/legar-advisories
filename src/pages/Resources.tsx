@@ -227,7 +227,20 @@ const content: Record<string, Entry> = {
   ],
   ...articles,
 };
-export const resourceKey = location.pathname.replace(/^\/+|\/+$/g, "");
+// Short policy URLs people type or share (/dpa, /cookies) must open the same
+// public pages as /data-processing and /cookie-policy, for signed-in users
+// too. Without these aliases the unknown path fell back to the last saved
+// workspace page, so signed-in users landed on the dashboard instead.
+const resourceAliases: Record<string, string> = {
+  dpa: "data-processing",
+  "data-processing-agreement": "data-processing",
+  cookies: "cookie-policy",
+  cookie: "cookie-policy",
+};
+const rawResourceKey = location.pathname
+  .replace(/^\/+|\/+$/g, "")
+  .toLowerCase();
+export const resourceKey = resourceAliases[rawResourceKey] || rawResourceKey;
 export const resource = Object.hasOwn(content, resourceKey)
   ? content[resourceKey]
   : null;

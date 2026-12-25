@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Plus } from "lucide-react";
 import { prepareChat } from "../lib/chatSeed";
-import { deskCall } from "../components/FeedbackButtons";
+import { pullCloud, pushCloud, mergeById } from "../lib/cloudStore";
 import { exportToWord } from "../lib/exportUtils";
 import { auth } from "../lib/auth";
 import { getActiveWorkspace } from "../lib/workspaces";
@@ -47,15 +47,48 @@ export function CaseDetail({
   ].join("\n\n");
   const go = (page: string) =>
     window.dispatchEvent(new CustomEvent("navigate", { detail: page }));
-  async function fetchRows(body = {}) {
+  // Matter notes account ke app-data mein save hote hain (pehle desk stub
+  // hamesha khaali list deta tha, entry ghum jaati thi); localStorage cache hai.
+  const cacheKey = JSON.stringify([auth.currentUser?.uid, scope, "matterNotes"]);
+  const cloudKey = "matter-" + String(c.id).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 50);
+  function readCache(): Entry[] {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(cacheKey) || "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  }
+  function store(rows: Entry[]) {
+    try { localStorage.setItem(cacheKey, JSON.stringify(rows)); } catch {}
+    pushCloud(cloudKey, JSON.stringify(rows));
+    set(rows);
+  }
+  async function fetchRows(body: any = {}) {
     wait(true);
     warn("");
     try {
-      const result = await deskCall("matterNotes", { scope, ...body });
-      set(result.entries);
+      if (body && body.body) {
+        const entry: Entry = {
+          id: crypto.randomUUID(),
+          kind: String(body.kind || tab),
+          body: String(body.body),
+          date: String(body.date || new Date().toLocaleDateString("sv-SE")),
+        };
+        store([entry, ...readCache()]);
+        return true;
+      }
+      const local = readCache();
+      set(local);
+      const raw = await pullCloud(cloudKey);
+      if (raw === null) {
+        if (local.length) pushCloud(cloudKey, JSON.stringify(local));
+        return true;
+      }
+      const server = JSON.parse(raw);
+      const merged = mergeById(Array.isArray(server) ? server : [], readCache());
+      store(merged);
       return true;
     } catch (e: any) {
-      warn(e.message);
+      warn(e?.message || "Could not load entries.");
       return false;
     } finally {
       wait(false);

@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { pushScoped, syncScopedList } from "../lib/cloudStore";
 import { Pencil, Trash2 } from "lucide-react";
 type Skill = { id: string; name: string; prompt: string };
 const defaults: Skill[] = [
@@ -35,12 +36,19 @@ export function SkillLibrary({
       return defaults;
     }
   });
+  useEffect(() => {
+    // Cloud mein saved list hai to wahi; khaali hai to defaults hi rahenge.
+    void syncScopedList<Skill>(scope, (rows) => {
+      if (rows.length) set(rows);
+    });
+  }, [scope]);
   const [editing, edit] = useState<Skill>();
   const [query, search] = useState("");
   const [error, warn] = useState("");
   function save(list: Skill[]) {
     try {
       localStorage.setItem(scope, JSON.stringify(list));
+      pushScoped(scope, JSON.stringify(list));
       set(list);
       edit(undefined);
       warn("");
@@ -55,7 +63,7 @@ export function SkillLibrary({
     <>
       <h2>Skills library</h2>
       <p>
-        Saved in this browser for this workspace. Using a skill adds editable
+        Saved to your account for this workspace. Using a skill adds editable
         instructions to your message.
       </p>
       {editing ? (

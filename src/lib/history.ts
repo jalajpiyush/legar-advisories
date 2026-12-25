@@ -21,22 +21,60 @@ export type HistoryItem = {
 };
 
 let historyKey: string | undefined;
+let historyWorkspace: string | undefined;
+const pulledScopes = new Set<string>();
 export function setHistoryScope(userId?: string, workspace?: string) {
   historyKey = userId
     ? JSON.stringify(["legal_advisories_history", userId, workspace])
     : undefined;
+  historyWorkspace = workspace;
+  // Account se history pull karo (ek scope par session mein ek baar), taaki
+  // logout/login ya doosre device par chats wapas milen. localStorage cache hai.
+  if (historyKey && !pulledScopes.has(historyKey)) {
+    pulledScopes.add(historyKey);
+    const key = historyKey;
+    const ws = workspace || "default-workspace";
+    void import("./cloudStore")
+      .then(async ({ pullChatHistory, pushChatHistory }) => {
+        const server = await pullChatHistory(ws);
+        if (historyKey !== key) { pulledScopes.delete(key); return; }
+        if (server === null) {
+          const local = getHistory();
+          if (local.length && historyKey === key) pushChatHistory(ws, local);
+          return;
+        }
+        // Merge id se; dono jagah ho to naya updatedAt jeete, kuch ghume nahi.
+        const byId = new Map<string, HistoryItem>();
+        for (const item of [...server, ...getHistory()]) {
+          if (!item || typeof item !== "object" || !item.id) continue;
+          const old = byId.get(String(item.id));
+          if (!old || (item.updatedAt || 0) >= (old.updatedAt || 0))
+            byId.set(String(item.id), item);
+        }
+        const merged = [...byId.values()].sort(
+          (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0),
+        );
+        try { localStorage.setItem(key, JSON.stringify(merged)); } catch {}
+        if (typeof window !== "undefined")
+          window.dispatchEvent(new Event("history-updated"));
+        if (JSON.stringify(merged) !== JSON.stringify(server))
+          pushChatHistory(ws, merged);
+      })
+      .catch(() => { pulledScopes.delete(key); });
+  }
 }
 
 export function getHistory(): HistoryItem[] {
   try {
     if (!historyKey) return [];
     const data = localStorage.getItem(historyKey);
-    return data
-      ? JSON.parse(data).sort(
-          (a: HistoryItem, b: HistoryItem) =>
-            (b.updatedAt || 0) - (a.updatedAt || 0),
-        )
-      : [];
+    const parsed = data ? JSON.parse(data) : [];
+    return (Array.isArray(parsed) ? parsed : [])
+      .filter((item: any) => item && typeof item === "object" && item.id)
+      .sort(
+        (a: HistoryItem, b: HistoryItem) =>
+          (b.updatedAt || 0) - (a.updatedAt || 0),
+      );
   } catch (e) {
     return [];
   }
@@ -45,6 +83,11 @@ export function getHistory(): HistoryItem[] {
 export function saveHistory(items: HistoryItem[]) {
   if (!historyKey) return;
   localStorage.setItem(historyKey, JSON.stringify(items));
+  // Account mein bhi save karo (debounced cloudStore mein hai).
+  const ws = historyWorkspace || "default-workspace";
+  void import("./cloudStore")
+    .then(({ pushChatHistory }) => pushChatHistory(ws, items))
+    .catch(() => {});
   // dispatch an event so other components can know about the change
   if (typeof window !== "undefined")
     window.dispatchEvent(new Event("history-updated"));

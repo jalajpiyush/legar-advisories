@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { CalendarPlus, Trash2 } from "lucide-react";
 import { reviewDraft } from "../components/ChatApps";
 import { prepareChat } from "../lib/chatSeed";
+import { pushScoped, syncScopedList } from "../lib/cloudStore";
 type Task = {
   id: string;
   name: string;
@@ -19,9 +20,13 @@ export function DeadlineDesk({ scope }: { scope: string }) {
     }
   });
   const [error, say] = useState("");
+  React.useEffect(() => {
+    void syncScopedList<Task>(scope, set);
+  }, [scope]);
   function save(rows: Task[]) {
     try {
       localStorage.setItem(scope, JSON.stringify(rows));
+      pushScoped(scope, JSON.stringify(rows));
       set(rows);
       say("");
       return true;
@@ -34,9 +39,10 @@ export function DeadlineDesk({ scope }: { scope: string }) {
     <section className="desk">
       <h1>Court deadlines</h1>
       <p>
-        Track deadlines you enter on this device. Times use your device’s time
-        zone. Alerts run while this workspace is open. Import a calendar file
-        for a separate one-hour reminder.
+        Deadlines save to your account and this device. Times use your
+        device’s time zone. Alerts run only while this workspace is open in
+        your browser. Import a calendar file for a separate one-hour
+        reminder.
       </p>
       <div className="desk-row">
         <button
@@ -224,6 +230,9 @@ export function DeadlineWatch({ scope }: { scope: string }) {
       } catch {}
     }
     check();
+    // Account se deadlines pull karke phir check karo, taaki doosre device
+    // par banaye deadlines is device par bhi alert dein (app khula ho tab).
+    void syncScopedList<Task>(scope, () => check());
     const timer = setInterval(check, 15000);
     return () => clearInterval(timer);
   }, [scope]);

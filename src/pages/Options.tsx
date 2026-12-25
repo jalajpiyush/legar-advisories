@@ -32,43 +32,57 @@ export function Options({ user, onUpdate }: OptionsProps) {
     return localStorage.getItem("legal_advisories_settings_tab") || "appearance";
   });
   const [dashboardData, setDashboardData] = useState<any>(null);
+  const [dashboardError, setDashboardError] = useState("");
+  const [dashboardRetry, setDashboardRetry] = useState(0);
 
   React.useEffect(() => {
     const fetchDashboard = async () => {
       if (activeTab === 'overview' && user) {
+        setDashboardError("");
         try {
+          const token = await user.getIdToken();
+          // /api/user/dashboard returns plan, usage and limits.
+          // (/api/user/profile only returns the profile, so reading
+          // data.limits from it crashed this tab with a blank screen.)
+          const res = await fetch("/api/user/dashboard", { headers: { Authorization: `Bearer ${token}` } });
+          if (!res.ok) throw new Error(`Dashboard request failed (${res.status})`);
+          const data = await res.json();
+
+          let savedDocs: any[] = [];
           try {
-            const token = await user.getIdToken();
-            const res = await fetch("/api/user/profile", { headers: { Authorization: `Bearer ${token}` } });
-            if (res.ok) {
-              const data = await res.json();
-              
-              let savedDocs: any[] = [];
-              try {
-                const docsSnap = await getDocs(query(collection(db, 'documents'), where('userId', '==', user.uid), orderBy('created_at', 'desc'), limit(5)));
-                savedDocs = docsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-              } catch(e) {}
-              
-              setDashboardData({
-                plan: data.plan,
-                usage: data.usage,
-                limits: data.limits,
-                billingHistory: data.history ? data.history.slice(0, 5) : [],
-                savedDocs
-              });
-            } else {
-               console.error("Failed to fetch profile");
-            }
-          } catch(e) {
-             console.error("Error fetching profile", e);
-          }
+            const docsSnap = await getDocs(query(collection(db, 'documents'), where('userId', '==', user.uid), orderBy('created_at', 'desc'), limit(5)));
+            savedDocs = docsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+          } catch(e) {}
+
+          const planKey = String(data.plan || "free").toLowerCase();
+          const planNames: Record<string, string> = {
+            free: "Free",
+            individual: "Individual",
+            lawyer: "Lawyer",
+            enterprise: "Enterprise",
+          };
+          const daily = data.limitPeriod === "day" || planKey === "free";
+          setDashboardData({
+            plan: planNames[planKey] || (planKey.charAt(0).toUpperCase() + planKey.slice(1)),
+            usage: {
+              chat: Number(daily ? data.usage?.chatUsedToday : data.usage?.chatUsedMonth) || 0,
+              doc: Number(daily ? data.usage?.documentUsedToday : data.usage?.documentUsedMonth) || 0,
+            },
+            limits: {
+              chat: Number(data.limits?.chatLimit ?? -1),
+              doc: Number(data.limits?.docLimit ?? -1),
+            },
+            billingHistory: Array.isArray(data.history) ? data.history.slice(0, 5) : [],
+            savedDocs
+          });
         } catch (err) {
           console.error('Error fetching dashboard data:', err);
+          setDashboardError("Could not load your account dashboard. Check your connection and try again.");
         }
       }
     };
     fetchDashboard();
-  }, [activeTab, user]);
+  }, [activeTab, user, dashboardRetry]);
 
   const [planType, setPlanType] = useState<"personal" | "business">("personal");
   const [firstName, setFirstName] = useState(user?.displayName?.split(" ")[0] || "");
@@ -85,6 +99,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
   const applyTheme = (newTheme: "System" | "Light" | "Dark") => {
     setTheme(newTheme);
     localStorage.setItem("legal_advisories_theme", newTheme);
+    void import('../lib/cloudStore').then(m=>m.pushSettingsToCloud()).catch(()=>{});
     
     let isDark = false;
     if (newTheme === "Dark") {
@@ -239,6 +254,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
     localStorage.setItem("legal_advisories_pii_redaction", String(piiRedaction));
     localStorage.setItem("legal_advisories_court_fee_estimator", String(courtFeeEstimator));
     localStorage.setItem("legal_advisories_reasoning_depth", reasoningDepth);
+    void import('../lib/cloudStore').then(m=>m.pushSettingsToCloud()).catch(()=>{});
     setLegalSavedToast(true);
     setTimeout(() => setLegalSavedToast(false), 2500);
   };
@@ -998,22 +1014,22 @@ export function Options({ user, onUpdate }: OptionsProps) {
                           <div className="flex justify-between text-sm mb-1">
                             <span className="text-gray-600 dark:text-neutral-400">AI Chats</span>
                             <span className="font-medium text-gray-900 dark:text-neutral-100">
-                              {dashboardData.usage?.chat || 0} / {dashboardData.limits.chat === -1 ? 'Unlimited' : dashboardData.limits.chat}
+                              {dashboardData.usage?.chat || 0} / {(dashboardData.limits?.chat ?? -1) === -1 ? 'Unlimited' : dashboardData.limits.chat}
                             </span>
                           </div>
                           <div className="w-full bg-gray-100 dark:bg-neutral-800 rounded-full h-2">
-                            <div className="bg-blue-600 h-2 rounded-full" style={{ width: dashboardData.limits.chat === -1 ? '100%' : `${Math.min(((dashboardData.usage?.chat || 0) / dashboardData.limits.chat) * 100, 100)}%` }}></div>
+                            <div className="bg-blue-600 h-2 rounded-full" style={{ width: (dashboardData.limits?.chat ?? -1) === -1 ? '100%' : `${Math.min(((dashboardData.usage?.chat || 0) / Math.max(dashboardData.limits.chat, 1)) * 100, 100)}%` }}></div>
                           </div>
                         </div>
                         <div>
                           <div className="flex justify-between text-sm mb-1">
                             <span className="text-gray-600 dark:text-neutral-400">Document Analyses</span>
                             <span className="font-medium text-gray-900 dark:text-neutral-100">
-                              {dashboardData.usage?.doc || 0} / {dashboardData.limits.doc === -1 ? 'Unlimited' : dashboardData.limits.doc}
+                              {dashboardData.usage?.doc || 0} / {(dashboardData.limits?.doc ?? -1) === -1 ? 'Unlimited' : dashboardData.limits.doc}
                             </span>
                           </div>
                           <div className="w-full bg-gray-100 dark:bg-neutral-800 rounded-full h-2">
-                            <div className="bg-blue-600 h-2 rounded-full" style={{ width: dashboardData.limits.doc === -1 ? '100%' : `${Math.min(((dashboardData.usage?.doc || 0) / dashboardData.limits.doc) * 100, 100)}%` }}></div>
+                            <div className="bg-blue-600 h-2 rounded-full" style={{ width: (dashboardData.limits?.doc ?? -1) === -1 ? '100%' : `${Math.min(((dashboardData.usage?.doc || 0) / Math.max(dashboardData.limits.doc, 1)) * 100, 100)}%` }}></div>
                           </div>
                         </div>
                       </div>
@@ -1084,6 +1100,11 @@ export function Options({ user, onUpdate }: OptionsProps) {
                         <p className="text-sm text-gray-500 dark:text-neutral-400">No saved documents found.</p>
                       )}
                     </div>
+                  </div>
+                ) : dashboardError ? (
+                  <div className="text-sm text-gray-500 dark:text-neutral-400">
+                    <p role="alert">{dashboardError}</p>
+                    <button onClick={() => setDashboardRetry(v => v + 1)} className="mt-3 text-blue-600 dark:text-blue-400 hover:underline">Try again</button>
                   </div>
                 ) : (
                   <div className="text-sm text-gray-500 dark:text-neutral-400">Loading dashboard...</div>

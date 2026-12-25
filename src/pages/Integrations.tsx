@@ -199,7 +199,7 @@ export function Integrations({
               placeholder="Contract review"
             />
           </label>}
-          {selected<2 && <label>To (optional)<input type="email" placeholder="name@example.com" value={recipient} onChange={e=>address(e.target.value)}/></label>}
+          {selected<2 && <label>To (optional)<input type="email" placeholder="name@company.com" value={recipient} onChange={e=>address(e.target.value)}/></label>}
           {calendar && <label>Duration<select value={minutes} onChange={e=>duration(Number(e.target.value))}>{[15,30,45,60,90,120].map(n=><option key={n} value={n}>{n} minutes</option>)}</select></label>}
           {calendar && (
             <label>

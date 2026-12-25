@@ -181,7 +181,7 @@ export function AccessPage({ signup }: { signup: boolean }) {
     signup && chosen.length === 1 ? goals[chosen[0]][3] : "/dashboard";
   const enter = () => location.replace(destination);
   useEffect(() => {
-    document.title = (signup ? "Sign up" : "Sign in") + " · Legal Advisories";
+    document.title = (signup ? "Sign up" : "Sign in") + " – Legal Advisories";
   }, [signup]);
   useEffect(() => {
     input.current?.focus({ preventScroll: true });
@@ -446,7 +446,7 @@ export function AccessPage({ signup }: { signup: boolean }) {
                   required
                   value={email}
                   onChange={(e) => mail(e.target.value)}
-                  placeholder="you@example.com"
+                  placeholder="you@company.com"
                 />
               </label>
             )}

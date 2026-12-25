@@ -73,8 +73,8 @@ export function History({ onResume }: HistoryProps) {
   return (
     <div className="flex flex-col h-full bg-white dark:bg-neutral-900 ">
       {/* Header section */}
-      <div className="px-8 py-6 border-b border-gray-100 dark:border-neutral-800 bg-white dark:bg-neutral-900 sticky top-0 z-10">
-        <div className="flex items-center justify-between mb-6">
+      <div className="px-4 sm:px-8 py-6 border-b border-gray-100 dark:border-neutral-800 bg-white dark:bg-neutral-900 sticky top-0 z-10">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div>
             <motion.h1 layoutId="page-title" className="text-2xl font-serif text-gray-900 dark:text-neutral-100 mb-1">History</motion.h1>
             <motion.p layoutId="page-description" className="text-[14px] text-gray-500 dark:text-neutral-400">Review your past conversations, workflows, and document analyses.</motion.p>
@@ -130,7 +130,7 @@ export function History({ onResume }: HistoryProps) {
       </div>
 
       {/* Content section */}
-      <div className="flex-1 overflow-y-auto p-8 bg-[#FAFAFA] dark:bg-neutral-900">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-8 bg-[#FAFAFA] dark:bg-neutral-900">
         <div className="max-w-[1000px] mx-auto">
           <div className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800/80 rounded-xl shadow-sm overflow-hidden">
             <div className="divide-y divide-gray-100">
@@ -141,7 +141,7 @@ export function History({ onResume }: HistoryProps) {
                   return (
                     <div key={item.id} className="border-b border-gray-100 dark:border-neutral-800 last:border-0">
                       <div 
-                        className="flex items-start gap-4 p-5 hover:bg-gray-50 dark:bg-neutral-900 transition-colors cursor-pointer group"
+                        className="flex items-start gap-3 sm:gap-4 p-4 sm:p-5 hover:bg-gray-50 dark:bg-neutral-900 transition-colors cursor-pointer group"
                         onClick={() => {
                           if (onResume && item.type === "Chat") {
                             onResume(item.id);
@@ -168,24 +168,24 @@ export function History({ onResume }: HistoryProps) {
                               <button type="button" onClick={(e) => { e.stopPropagation(); setEditingId(null); }} className="text-sm text-gray-600 dark:text-neutral-400 bg-gray-100 dark:bg-neutral-800 px-2 py-1 rounded">Cancel</button>
                             </form>
                           ) : (
-                            <h3 className="text-[15px] font-medium text-gray-900 dark:text-neutral-100 mb-1.5 truncate flex items-center gap-2 group/title">
-                              {item.title}
+                            <h3 className="text-[15px] font-medium text-gray-900 dark:text-neutral-100 mb-1.5 flex items-center gap-2 group/title min-w-0">
+                              <span className="truncate min-w-0">{item.title}</span>
                               <button onClick={(e) => startEdit(e, item)} className="opacity-0 group-hover/title:opacity-100 text-gray-400 dark:text-neutral-500 hover:text-blue-600 transition-opacity p-1">
                                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
                               </button>
                             </h3>
                           )}
 
-                          <div className="flex items-center gap-3 text-[13px] text-gray-500 dark:text-neutral-400">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-gray-500 dark:text-neutral-400">
                             <span className="font-medium bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 px-2 py-0.5 rounded-md shadow-sm">{item.type}</span>
                             <span className="w-1 h-1 bg-gray-300 dark:bg-neutral-700 rounded-full"></span>
                             <span className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" /> {item.date}</span>
                             {item.messages && item.messages.length > 0 && (
-                               <span className="ml-2 px-2 py-0.5 bg-gray-100 dark:bg-neutral-800 rounded text-xs">{item.messages.length} messages</span>
+                               <span className="px-2 py-0.5 bg-gray-100 dark:bg-neutral-800 rounded text-xs">{item.messages.length} messages</span>
                             )}
                           </div>
                         </div>
-                        <div className="flex items-center gap-1 self-center" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center gap-1 self-center shrink-0" onClick={(e) => e.stopPropagation()}>
                           {item.messages && item.messages.length > 0 && (
                             <ExportMenu title={item.title} content={item.messages.map(msg => `**${msg.role === 'user' ? 'User' : 'Legal Advisories'}**\n\n${msg.content}`).join('\n\n---\n\n')} />
                           )}
@@ -215,7 +215,7 @@ export function History({ onResume }: HistoryProps) {
                       </div>
                       
                       {isExpanded && (
-                        <div className="p-6 bg-gray-50 dark:bg-neutral-900/50 border-t border-gray-100 dark:border-neutral-800 space-y-5 animate-in fade-in duration-200">
+                        <div className="p-4 sm:p-6 bg-gray-50 dark:bg-neutral-900/50 border-t border-gray-100 dark:border-neutral-800 space-y-5 animate-in fade-in duration-200">
                           {item.messages && item.messages.length > 0 ? (
                             <>
                               <div className="flex items-center justify-between pb-3 border-b border-gray-200/70 dark:border-neutral-800">
@@ -235,7 +235,7 @@ export function History({ onResume }: HistoryProps) {
                               <div className="space-y-4">
                                 {item.messages.map((msg, idx) => (
                                   <div key={idx} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
-                                    <div className={`flex max-w-[85%] ${msg.role === "user" ? "flex-row-reverse" : "flex-row"} gap-4`}>
+                                    <div className={`flex max-w-[92%] sm:max-w-[85%] min-w-0 ${msg.role === "user" ? "flex-row-reverse" : "flex-row"} gap-3 sm:gap-4`}>
                                       <div className={`w-8 h-8 flex items-center justify-center shrink-0 ${msg.role === "user" ? "bg-gray-200 dark:bg-neutral-700 text-gray-800 dark:text-neutral-200 rounded-xl" : "bg-black rounded-full"}`}>
                                         {msg.role === "user" ? (
                                           auth.currentUser?.photoURL ? (
@@ -247,8 +247,8 @@ export function History({ onResume }: HistoryProps) {
                                           )
                                         ) : <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
                                       </div>
-                                      <div className={`p-4 rounded-2xl ${msg.role === "user" ? "bg-gray-100 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100" : "bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800/80 shadow-sm text-gray-800 dark:text-neutral-200"}`}>
-                                        <div className="text-[15px] prose prose-gray max-w-none prose-p:leading-relaxed dark:prose-invert">
+                                      <div className={`p-4 rounded-2xl min-w-0 break-words ${msg.role === "user" ? "bg-gray-100 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100" : "bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800/80 shadow-sm text-gray-800 dark:text-neutral-200"}`}>
+                                        <div className="text-[15px] prose prose-gray max-w-none break-words prose-p:leading-relaxed dark:prose-invert">
                                           <ReactMarkdown>{msg.content}</ReactMarkdown>
                                         </div>
                                       </div>

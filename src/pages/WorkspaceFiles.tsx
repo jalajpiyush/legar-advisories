@@ -42,7 +42,7 @@ export function WorkspaceFiles({scope,page}:{scope:string;page:string}){
     }catch{if(n===revision.current)setError("Could not access browser storage. Check storage space and permissions.")}
   }
   useEffect(()=>{void sync()},[scope]);
-  const groups=[...Object.entries(folders).map(([id,name])=>({id,name})),...items.filter(x=>!x.file)];
+  const groups=[...Object.entries(folders).filter(([id])=>items.some(x=>x.file&&x.folder===id)).map(([id,name])=>({id,name})),...items.filter(x=>!x.file)];
   const visible=items.filter(x=>x.file&&(!folder||x.folder===folder)&&(!starred||x.star)&&x.name.toLowerCase().includes(filter.trim().toLowerCase()));
   function add(files:File[]){
     if(files.length)void sync(store=>files.forEach(file=>store.add({id:crypto.randomUUID(),scope,file,name:file.name,folder})));
@@ -65,8 +65,8 @@ export function WorkspaceFiles({scope,page}:{scope:string;page:string}){
     {isVault&&<div className="desk-row">{[{id:"",name:"All files"},...groups].map(g=><button key={g.id} aria-pressed={folder===g.id} onClick={()=>open(g.id)}><Folder size={15}/>{g.name}</button>)}</div>}
     {error&&<p role="alert">{error}</p>}
     <div className="desk-card" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();add(Array.from(e.dataTransfer.files))}}>
-      <h2>{folder?groups.find(g=>g.id===folder)?.name:"All files"}</h2>
-      {!visible.length&&<p>{filter||starred?"No matching files.":"Drop files here or use Upload files."}</p>}
+      <h2>{folder?groups.find(g=>g.id===folder)?.name||folders[folder]||"All files":"All files"}</h2>
+      {!visible.length&&<p>{filter||starred?"No matching files.":folder?"This folder is empty. Drop files here or use Upload files.":"No documents yet. Drop files here or use Upload files."}</p>}
       {visible.map(x=><div className="desk-item" key={x.id}><FileText size={18}/><span>{x.name}<small>{Math.ceil(x.file!.size/1024)} KB</small></span>
         <button title="Star file" aria-pressed={!!x.star} onClick={()=>sync(store=>store.put({...x,star:!x.star}))}><Star size={16}/></button>
         <button title="Attach to chat" onClick={()=>prepareChat("Review the attached document.",[x.file!])}><MessageSquare size={16}/></button>

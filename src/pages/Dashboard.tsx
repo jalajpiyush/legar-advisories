@@ -479,7 +479,8 @@ export function Dashboard({ bar, workspace,
         .then(res => res.json())
         .then(data => {
            if (data && (data.templates || data.precedents)) {
-               setKnowledgeSuggestions(data);
+               const strings = (value: any) => Array.isArray(value) ? value.filter((v: any) => typeof v === 'string') : [];
+               setKnowledgeSuggestions({ concepts: strings(data.concepts), templates: strings(data.templates), precedents: strings(data.precedents) });
            }
         })
         .catch(err => console.error("Failed to load knowledge graph", err));
@@ -538,7 +539,7 @@ export function Dashboard({ bar, workspace,
       selectDestination(null);setPanel("");setFormat("");setMode("Standard");web(false);setPrompt("");setUploadedFiles([]);
       const item = getHistoryItem(currentChatId);
       if (item && item.messages) {
-        setChatHistory(item.messages as any[]);
+        setChatHistory((Array.isArray(item.messages) ? item.messages : []).filter((m: any) => m && typeof m.content === 'string') as any[]);
         setCurrentHistoryId(currentChatId);
       }
     } else {
@@ -1133,7 +1134,7 @@ ${msg.content}`).join('\n\n---\n\n')}
             );
           })}
 
-          {isLoading&&partial&&<div className="answer-text whitespace-pre-wrap" aria-busy="true">{partial}</div>}
+          {isLoading&&partial&&<div className="text-[15px] sm:text-[16px] prose prose-neutral max-w-none prose-p:leading-relaxed dark:prose-invert"><AnswerText text={partial} fresh={false} streaming/></div>}
           {isLoading && !partial && <div role="status" className="chat-meta thinking"><i/><i/><i/>Preparing your response…</div>}
           <div ref={messagesEndRef} />
         </div>

@@ -3,6 +3,7 @@ import {ArrowLeft,ArrowRight,Plus,Search,Trash2,Play,Square} from "lucide-react"
 import {SkillLibrary} from "../components/SkillLibrary"
 import {AccountPanel} from "../components/AccountPanel"
 import {prepareChat} from "../lib/chatSeed"
+import {pushScoped,syncScopedList} from "../lib/cloudStore"
 import "./tools.css"
 import "./practice.css"
 
@@ -21,8 +22,9 @@ export function Practice({page,scope,go}:{page:View,scope:string,go:(id:any)=>vo
  const [now,tick]=useState(Date.now)
  const active=rows.find(x=>x.start)
  React.useEffect(()=>{if(active){const id=setInterval(()=>tick(Date.now()),1000);return()=>clearInterval(id)}},[active])
+ React.useEffect(()=>{if(page==="skills"||page==="connections")return;void syncScopedList<Item>(store,set);if(page==="overview")void syncScopedList<Item>(key("clients"),()=>tick(Date.now()))},[store])
  function save(items:Item[]){
-  try{localStorage.setItem(store,JSON.stringify(items));set(items);warn("");return true}
+  try{localStorage.setItem(store,JSON.stringify(items));pushScoped(store,JSON.stringify(items));set(items);warn("");return true}
   catch{warn("Storage unavailable. Your change was not saved.");return false}
  }
  const visible=rows.filter(x=>[x.name,x.note,x.date].join(" ").toLowerCase().includes(query.trim().toLowerCase()))
@@ -36,7 +38,7 @@ export function Practice({page,scope,go}:{page:View,scope:string,go:(id:any)=>vo
  function row(x:Item){return <article key={x.id}><div><strong>{x.name}</strong><small>{x.date} {x.note} {x.minutes!=null&&x.minutes+" min"}</small></div>
  {(dateMode||page==="intake")&&<select aria-label={"Status of "+x.name} value={state(x)} onChange={e=>save(rows.map(r=>r.id===x.id?{...r,status:e.target.value==="Done"?"To do":e.target.value,done:e.target.value==="Done"}:r))}>{states.map(s=><option key={s}>{s}</option>)}</select>}
  {x.start&&<button onClick={()=>save(rows.map(r=>r.id===x.id?{...r,start:undefined,minutes:Math.ceil((Date.now()-x.start!)/60000)}:r))}><Square size={12}/>Stop {Math.max(0,Math.floor((now-x.start)/1000))}s</button>}
- {page!=="activity"&&<button aria-label={"Remove "+x.name} onClick={()=>confirm("Remove this entry from this browser?")&&save(rows.filter(r=>r.id!==x.id))}><Trash2 size={14}/></button>}</article>}
+ {page!=="activity"&&<button aria-label={"Remove "+x.name} onClick={()=>confirm("Remove this entry?")&&save(rows.filter(r=>r.id!==x.id))}><Trash2 size={14}/></button>}</article>}
  return <section className="practice">
  {page==="skills"?<div className="desk-dialog practice-tool"><SkillLibrary scope={scope} apply={text=>prepareChat(text)}/></div>:
  page==="connections"?<div className="desk-dialog practice-tool"><AccountPanel active attach={file=>prepareChat("",[file])}/></div>:
@@ -54,6 +56,6 @@ export function Practice({page,scope,go}:{page:View,scope:string,go:(id:any)=>vo
  <div className="month-grid">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(d=><small key={d}>{d}</small>)}{Array.from({length:count},(_,i)=>{const date=day(new Date(month.getFullYear(),month.getMonth(),i+1));return <div key={date} style={{gridColumn:i?undefined:offset+1}} aria-current={today===date?"date":undefined}>{i+1}{visible.filter(x=>x.date===date).map(x=><small key={x.id}>{x.done?"✓ ":""}{x.name}</small>)}</div>})}</div></>:
  page==="tasks"&&board?<div className="practice-grid">{states.map(s=><section key={s}><h2>{s}</h2>{visible.filter(x=>state(x)===s).map(row)}</section>)}</div>:
  visible.length?visible.map(row):<p>{query?"No matching entries":page==="activity"?"No workflows opened for review yet.":"No "+pages[page].toLowerCase()+" entries yet."}</p>}
- <small>Saved in this browser for this workspace.</small></>}
+ <small>Saved to your account for this workspace, with a copy in this browser.</small></>}
  {error&&<p role="alert">{error}</p>}</section>
 }

@@ -8,7 +8,7 @@ import { AdminPortal } from "../components/AdminPortal";
 const DEFAULT_PLANS = [
   {
     id: "plan_free",
-    heading: "Start Free",
+    heading: "Starter",
     description: "Explore AI-powered legal assistance with limited daily usage. Perfect for students and first-time users.",
     monthlyPrice: 0,
     yearlyPrice: 0,
@@ -388,13 +388,15 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
         <div className="w-full max-w-md mb-4">
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
+              <label htmlFor="coupon-code" className="sr-only">Coupon code</label>
               <Tag className="w-4 h-4 text-gray-400 dark:text-neutral-500 absolute left-3 top-3.5" />
               <input
+                id="coupon-code"
                 type="text"
-                placeholder="Enter coupon code (e.g. SAVE20)"
+                placeholder="Coupon code"
                 value={couponCode}
                 onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                className="w-full pl-9 pr-4 py-3 border border-[#E5E5E5] dark:border-neutral-700 rounded-xl text-[14px] focus:outline-none focus:ring-1 focus:ring-black dark:focus:ring-white uppercase font-mono bg-white dark:bg-neutral-900"
+                className="w-full pl-9 pr-4 py-3 border border-[#E5E5E5] dark:border-neutral-700 rounded-xl text-[14px] focus:outline-none focus:ring-1 focus:ring-black dark:focus:ring-white uppercase font-mono bg-white dark:bg-neutral-900 text-gray-900 dark:text-neutral-100 placeholder:text-gray-500 dark:placeholder:text-neutral-400"
               />
             </div>
             <button 
@@ -419,6 +421,14 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
           )}
         </div>
       </div>
+
+      {isBusiness && filteredPlans.length === 0 && (
+        <div className="max-w-md mx-auto text-center bg-white dark:bg-neutral-900 border border-[#E5E5E5] dark:border-neutral-800 rounded-[24px] p-8">
+          <h2 className="text-[20px] font-semibold text-black dark:text-white mb-2">Team and Enterprise</h2>
+          <p className="text-[14px] text-[#666666] dark:text-neutral-400 leading-relaxed mb-5">Team pricing depends on your firm size and usage. Talk to us and we will quote a plan for your team.</p>
+          <a href="/contact" className="inline-block px-6 py-2.5 rounded-[10px] text-[14px] font-medium bg-black dark:bg-white text-white dark:text-black">Book a demo</a>
+        </div>
+      )}
 
       {/* Pricing Cards Grid */}
       <div className={`grid grid-cols-1 gap-5 sm:gap-6 items-stretch ${
@@ -501,7 +511,7 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
                   disabled={true}
                   className="mt-6 w-full py-[10px] rounded-[10px] text-[14px] font-medium transition-colors border border-[#E5E5E5] dark:border-neutral-700 bg-white dark:bg-neutral-800 text-black dark:text-white hover:bg-gray-50 dark:hover:bg-neutral-700 cursor-not-allowed"
                 >
-                  {isCurrentPlan ? "Current Plan" : "Use for free"}
+                  {isCurrentPlan ? "Current Plan" : "Included"}
                 </button>
               ) : (
                 <div className="mt-6 w-full flex flex-col items-center">

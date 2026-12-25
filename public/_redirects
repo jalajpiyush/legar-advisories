@@ -1,0 +1,4 @@
+# Canonical host: send www to the apex domain, keeping the path.
+# There was no SPA fallback rule in this file before; do not add a
+# catch-all rewrite here, Cloudflare Pages serves the app routes.
+https://www.legaladvisories.in/* https://legaladvisories.in/:splat 301

@@ -1,5 +1,6 @@
 import {prepareChat} from "../lib/chatSeed";
-import React, { useState } from 'react';
+import {pushScoped,syncScopedList} from "../lib/cloudStore";
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, Wand2, Activity, Plus, FileText, ArrowRight, Network, X, CheckCircle2 } from 'lucide-react';
 import { motion } from "motion/react";
@@ -26,6 +27,7 @@ export function Workflows({scope,templates=false}:{scope:string;templates?:boole
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [workflowsList, setWorkflowsList] = useState(()=>{try{return [...JSON.parse(localStorage.getItem(scope)||"[]").map((x:any)=>({...x,icon:Plus})),...workflows]}catch{return workflows}});
 
+  useEffect(()=>{void syncScopedList<any>(scope,rows=>setWorkflowsList([...rows.map((x:any)=>({...x,icon:Plus})),...workflows]))},[scope]);
   const [newTitle, setNewTitle] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [newCategory, setNewCategory] = useState("Drafting");
@@ -56,7 +58,7 @@ export function Workflows({scope,templates=false}:{scope:string;templates?:boole
     };
 
     const all=[newWorkflow,...workflowsList];
-    try{localStorage.setItem(scope,JSON.stringify(all.filter(w=>w.id>8)))}catch{alert("Browser storage unavailable.");return}
+    try{const custom=JSON.stringify(all.filter(w=>w.id>8));localStorage.setItem(scope,custom);pushScoped(scope,custom)}catch{alert("Browser storage unavailable.");return}
     setWorkflowsList(all);
     setNewTitle("");
     setNewDescription("");
@@ -195,7 +197,7 @@ export function Workflows({scope,templates=false}:{scope:string;templates?:boole
                 <label>Instructions<textarea value={focus} onChange={e=>setFocus(e.target.value)} className="block w-full p-3 rounded-xl border mt-2" placeholder="What should the review focus on?"/></label>
                 <button className="bg-black text-white p-3 rounded-full" onClick={()=>{
             const [uid,workspace]=JSON.parse(scope),key=JSON.stringify([uid,workspace,"activity"]);
-            try{localStorage.setItem(key,JSON.stringify([{id:crypto.randomUUID(),date:new Date().toLocaleString(),name:selectedWorkflow.title,note:"Opened for review"},...JSON.parse(localStorage.getItem(key)||"[]")].slice(0,200)))}catch{ /* Drafting works without local history. */ }
+            try{const activity=JSON.stringify([{id:crypto.randomUUID(),date:new Date().toLocaleString(),name:selectedWorkflow.title,note:"Opened for review"},...JSON.parse(localStorage.getItem(key)||"[]")].slice(0,200));localStorage.setItem(key,activity);pushScoped(key,activity)}catch{ /* Drafting works without local history. */ }
             prepareChat([selectedWorkflow.title,selectedWorkflow.description,focus].filter(Boolean).join("\n"),files)
           }}>Review in chat</button>
               </div>

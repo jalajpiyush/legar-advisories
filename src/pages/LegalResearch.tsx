@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { pushScoped, syncScopedList } from '../lib/cloudStore';
 import { Search, BookOpen, Scale, FileText, Bookmark, Bell, FileDown, Loader2, Sparkles, ChevronRight, Library } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { auth } from '../lib/auth';
@@ -7,10 +8,11 @@ import { motion } from "motion/react";
 export function LegalResearch({scope}:{scope:string}) {
   const [reports,remember]=useState<{query:string;result:string}[]>(()=>{try{return JSON.parse(localStorage.getItem(scope)||"[]")}catch{return []}});
   const [failure,warn]=useState("");
+  useEffect(()=>{void syncScopedList<{query:string;result:string}>(scope,remember,r=>r.result)},[scope]);
   function save(){
     if(!result)return;
     const next=[{query,result},...reports.filter(r=>r.result!==result)];
-    try{localStorage.setItem(scope,JSON.stringify(next));remember(next)}catch{warn("Could not save in browser storage.")}
+    try{localStorage.setItem(scope,JSON.stringify(next));pushScoped(scope,JSON.stringify(next));remember(next)}catch{warn("Could not save in browser storage.")}
   }
   const [activeTab, setActiveTab] = useState<'ai' | 'acts' | 'cases' | 'updates'>('ai');
   const [query, setQuery] = useState('');
@@ -141,7 +143,7 @@ export function LegalResearch({scope}:{scope:string}) {
                       <FileText className="h-5 w-5 text-neutral-400" />
                       Research Report
                     </h2>
-                    {result && <button onClick={save}>Save locally</button>}
+                    {result && <button onClick={save}>Save report</button>}
                     {result && (
                       <button onClick={handlePrint} className="flex items-center gap-1.5 text-sm font-medium text-[var(--ink)] hover:text-[#b5986c] transition-colors bg-[var(--ink)]/10 px-3 py-1.5 rounded-lg">
                         <FileDown className="h-4 w-4" /> Export PDF

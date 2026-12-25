@@ -156,3 +156,76 @@ export function pushWorkspacesToCloud() {
   const local = localStorage.getItem('legal_advisories_workspaces');
   if (local) pushCloud('workspaces', local);
 }
+
+// ---- Scoped list modules (deadlines/tasks/clients/skills/research/…) ----
+// Ye modules localStorage mein JSON list rakhte hain, scope [uid, workspace,
+// page] hai. Wahi list account ke app-data mein bhi save/pull hoti hai taaki
+// logout/login ya doosre device par wapas mile; localStorage tez cache hai.
+export function pushScoped(scope: string, value: string) {
+  pushCloud(cloudKeyFromScope(scope), value);
+}
+
+export async function syncScopedList<T>(
+  scope: string,
+  apply: (rows: T[]) => void,
+  keyOf: (row: T) => string = (row: any) => String(row?.id),
+): Promise<void> {
+  const raw = await pullCloud(cloudKeyFromScope(scope));
+  // Local pull ke BAAD padho, taaki pull ke dauraan hua edit ghume nahi.
+  let local: T[] = [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(scope) || '[]');
+    if (Array.isArray(parsed)) local = parsed;
+  } catch { /* kharab local: cloud wala chalega */ }
+  if (raw === null) {
+    // Cloud khaali ya fetch fail: local hai to account mein bhej do.
+    if (local.length) pushScoped(scope, JSON.stringify(local));
+    return;
+  }
+  let server: T[] = [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) server = parsed;
+  } catch { return; }
+  const byKey = new Map<string, T>();
+  for (const row of [...server, ...local]) byKey.set(keyOf(row), row);
+  const merged = [...byKey.values()];
+  try { localStorage.setItem(scope, JSON.stringify(merged)); } catch { /* cache fail: state phir bhi update */ }
+  apply(merged);
+  if (typeof window !== 'undefined')
+    window.dispatchEvent(new CustomEvent('cloud-data-synced', { detail: scope }));
+  if (JSON.stringify(merged) !== JSON.stringify(server))
+    pushScoped(scope, JSON.stringify(merged));
+}
+
+// ---- Chat history (backend /api/user/chat-history) ----
+let chatHistoryTimer: ReturnType<typeof setTimeout> | undefined;
+export function pushChatHistory(workspace: string, items: unknown[]) {
+  if (chatHistoryTimer) clearTimeout(chatHistoryTimer);
+  chatHistoryTimer = setTimeout(async () => {
+    if (await ownerChanged()) return; // purane user ki history naye account mein nahi
+    const headers = await authHeader();
+    if (!headers) return;
+    try {
+      await fetch('/api/user/chat-history', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({ workspace, items }),
+      });
+    } catch { /* local cache hai, agle save par phir try hoga */ }
+  }, 800);
+}
+
+export async function pullChatHistory(workspace: string): Promise<any[] | null> {
+  const headers = await authHeader();
+  if (!headers) return null;
+  try {
+    const res = await fetch(
+      `/api/user/chat-history?workspace=${encodeURIComponent(workspace)}`,
+      { headers },
+    );
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => ({}));
+    return Array.isArray(data.items) ? data.items : null;
+  } catch { return null; }
+}

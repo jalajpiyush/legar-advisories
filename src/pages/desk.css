@@ -53,3 +53,11 @@ main[data-workspace] .desk{max-width:1020px;width:100%;margin:0 auto;padding:cla
 .documents button:disabled{opacity:.5;cursor:default}
 .documents :is(code,summary,p,h2,.desk-item){overflow-wrap:anywhere}
 @media(max-width:520px){.documents nav.desk-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.documents nav button{justify-content:center}}
+/* Audit fix 25 Dec: headings/brand always use the workspace ink colour,
+   which is paired with the workspace paper colour in both themes.
+   This stops white-on-light / near-black-on-dark headings on pages such
+   as Workflows, Document Analysis, Legal Research and Help. */
+main[data-workspace]:not([data-workspace=dashboard]) :is(h1,h2,h3){color:var(--ink)}
+main[data-workspace] .workspace-top>span{color:var(--ink)}
+.chat-side .corner-brand{color:#f4efe7}
+main[data-workspace] :is(input,textarea)::placeholder{color:var(--muted);opacity:1}

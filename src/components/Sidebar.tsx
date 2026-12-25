@@ -146,14 +146,15 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
     };
     refresh();
     window.addEventListener("storage",refresh);
-    return ()=>window.removeEventListener("storage",refresh);
+    window.addEventListener("cloud-data-synced",refresh);
+    return ()=>{window.removeEventListener("storage",refresh);window.removeEventListener("cloud-data-synced",refresh)};
   },[chat,user,activeWorkspace.id,isOpen]);
   const go=(page:PageId)=>{
     setMore(false);closeTray();onPageChange(page);
     if(innerWidth<768)onToggle();
   };
   const toggle=(name:typeof tray)=>{
-    setIsWorkspaceOpen(false);setChatSearchQuery("");setTray(tray===name?null:name);
+    setMore(false);setIsWorkspaceOpen(false);setChatSearchQuery("");setTray(tray===name?null:name);
   };
   if (!isOpen) {
     return (
@@ -358,7 +359,7 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
           </div>
           
           {chat?<div className="corner-icons">
-            <button title="Deadline notifications" aria-expanded={tray==="alerts"} onClick={()=>toggle("alerts")}><Bell size={17}/>{deadlines.length>0&&<i/>}</button>
+            <button title="Notifications" aria-label="Notifications" aria-expanded={tray==="alerts"} onClick={()=>toggle("alerts")}><Bell size={17}/>{deadlines.length>0&&<i/>}</button>
             <button title="Search conversations" aria-expanded={tray==="search"} onClick={()=>toggle("search")}><Search size={17}/></button>
           </div>:(
           <button 
@@ -371,9 +372,9 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
           )}
         </div>
 
-        {chat&&tray==="alerts"&&<section className="corner-tray">
-          <strong>Open deadlines</strong>
-          {deadlines.length===0?<p>No open deadlines.</p>:deadlines.slice(0,4).map(t=><button key={t.id} onClick={()=>go("compliance")}>{t.name}<small>{t.date}</small></button>)}
+        {chat&&tray==="alerts"&&<section className="corner-tray" aria-label="Notifications">
+          <strong>Notifications</strong>
+          {deadlines.length===0?<p>No notifications yet. Deadline reminders will appear here.</p>:deadlines.slice(0,4).map(t=><button key={t.id} onClick={()=>go("compliance")}>{t.name}<small>Due {t.date}</small></button>)}
           <button onClick={()=>go("compliance")}>Manage deadlines →</button>
         </section>}
         {chat&&tray==="search"&&<label className="find-chat"><Search size={15}/><input autoFocus type="search" placeholder="Search chats" aria-label="Search chats" value={chatSearchQuery} onChange={e=>setChatSearchQuery(e.target.value)} onKeyDown={e=>{

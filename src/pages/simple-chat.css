@@ -119,3 +119,14 @@ dialog.file-preview button{padding:7px 12px;border-radius:16px;background:#8882;
 .task-report .answer-text :is(p,ol,ul,h2,h3){margin:12px 0}
 .task-report .answer-text :is(h1,h2,h3){font-weight:600;font-size:17px}
 .task-report .answer-text :is(ol,ul){padding-left:22px;list-style:revert}
+/* Audit fix 25 Dec: chat options panel and composer popovers must not
+   overlap each other or spill off small screens. */
+.conversation-tools .inline-tools{z-index:60;width:min(240px,calc(100vw - 24px));max-height:calc(100dvh - 96px);overflow-y:auto;gap:4px}
+.conversation-tools .inline-tools>*{min-width:0;max-width:100%}
+.conversation-tools .inline-tools>button,.conversation-tools .inline-tools>div>button{width:100%;justify-content:flex-start;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.conversation-tools .inline-tools>div{display:block;width:100%}
+.conversation-tools .balance summary{width:100%;justify-content:flex-start}
+.simple-pane .chat-box .chat-pop{left:0;max-width:100%}
+.simple-pane .chat-box .chat-pop.right-0{left:auto;right:0}
+.simple-pane .chat-box>div:has(.chat-send){flex-wrap:wrap;row-gap:6px}
+.simple-pane .chat-box>div:has(.chat-send)>div:first-child{min-width:0;flex-wrap:wrap}

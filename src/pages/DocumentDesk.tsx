@@ -671,6 +671,12 @@ export function DocumentDesk({
               <pre className="whitespace-pre-wrap break-words">{preview}</pre>
             </div>
           )}
+          {q.trim() && !hits.length && ["No results","Generated documents unavailable","Cases unavailable"].includes(notice) && (
+            <div className="desk-card" role="status">
+              <h2>No results found</h2>
+              <p>Nothing in this workspace matches “{q.trim()}”. Try a different name, client, case or document title.</p>
+            </div>
+          )}
           {hits.map((h, i) => (
             <button
               key={i}
@@ -684,7 +690,7 @@ export function DocumentDesk({
               <ArrowUpRight size={16} />
             </button>
           ))}
-          <p>{notice}</p>
+          {notice !== "No results" && <p>{notice}</p>}
         </>
       ) : tab === "Clients" ? (
         <>

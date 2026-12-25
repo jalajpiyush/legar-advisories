@@ -31,6 +31,7 @@ import { Menu, ChevronLeft, ChevronRight } from 'lucide-react';
 import { motion, AnimatePresence } from "motion/react";
 import Hammer from 'hammerjs';
 import { CommandPalette } from './components/CommandPalette';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 import {Integrations,IntegrationDialog} from './pages/Integrations'
 const DocumentDesk = React.lazy(async()=>({default:(await import('./pages/DocumentDesk')).DocumentDesk}));
@@ -60,9 +61,9 @@ export default function App() {
       if(path.startsWith("workspace/")&&workspaceRoutes.has(path.slice(10)))return path.slice(10) as PageId;
       if(path==="integrations") return "integrations";
       if (resource || !path) return "landing";
-      if (path === "terms") return "terms";
+      if (path === "terms" || path === "terms-of-service") return "terms";
       if (path === "privacy" || path === "privacy-policy") return "privacy";
-      if (path === "disclaimer") return "disclaimer";
+      if (path === "disclaimer" || path === "legal-disclaimer") return "disclaimer";
       if (path === "contact" || path === "contact-sales") return "contact-sales";
       if (path === "pricing" || path === "billing") return "billing";
       if (path === "legal-research" || path === "research") return "research";
@@ -119,7 +120,7 @@ export default function App() {
     document.body.dataset.page=currentPage
     window.scrollTo(0,0)
     if(currentPage!=="integrations")setDraft(undefined)
-    if(!resource)updatePageSEO(currentPage);else document.title=resource[0]+" | Legal Advisories";
+    if(!resource)updatePageSEO(currentPage);else document.title=resource[0]+" – Legal Advisories";
     if (currentPage !== "integrations" && currentPage !== "landing" && currentPage !== "contact-sales" && currentPage !== "terms" && currentPage !== "privacy" && currentPage !== "disclaimer") {
       localStorage.setItem("currentPage", currentPage);
     }
@@ -169,6 +170,7 @@ export default function App() {
   const handleAudienceModeChange = (mode: "user" | "lawyer") => {
     setAudienceMode(mode);
     localStorage.setItem("legal_advisories_audience_mode", mode);
+    void import("./lib/cloudStore").then(m=>m.pushSettingsToCloud()).catch(()=>{});
     window.dispatchEvent(new CustomEvent("audience-mode-changed", { detail: mode }));
   };
 
@@ -350,6 +352,28 @@ export default function App() {
     return () => unsubscribe();
   }, [currentPage]);
 
+  // Login par account settings + workspaces pull karo (cloudStore taiyaar tha
+  // par App kabhi bulata hi nahi tha, isliye settings doosre device par
+  // wapas nahi aati thi). Pull ke baad ownership claim hota hai.
+  const cloudPulledFor = React.useRef("");
+  React.useEffect(()=>{
+    const uid = currentUser?.uid;
+    if(!uid || cloudPulledFor.current===uid) return;
+    cloudPulledFor.current = uid;
+    void import("./lib/cloudStore").then(async (m)=>{
+      try {
+        await Promise.all([m.pullSettingsFromCloud(), m.pullWorkspacesFromCloud()]);
+      } finally {
+        await m.claimCloudOwnership();
+      }
+      const theme = localStorage.getItem("legal_advisories_theme");
+      if(theme) window.dispatchEvent(new CustomEvent("theme-changed",{detail:theme}));
+      const audience = localStorage.getItem("legal_advisories_audience_mode");
+      if(audience==="user"||audience==="lawyer")
+        window.dispatchEvent(new CustomEvent("audience-mode-changed",{detail:audience}));
+    }).catch(()=>{ cloudPulledFor.current=""; });
+  },[currentUser?.uid]);
+
   React.useEffect(()=>{if(currentPage!=="desk"){setCompareMode(false);setDeskQuery("")}},[currentPage])
   const [gate,gateState]=React.useState({uid:"",message:""})
   React.useEffect(()=>{
@@ -440,9 +464,9 @@ export default function App() {
     switch (currentPage) {
       case "dashboard": return "Assistant";
       case "vault": return "Vault";
-      case "vault-statements": return "Vault";
-      case "vault-delta": return "Vault";
-      case "vault-supply": return "Vault";
+      case "vault-statements": return "Vault Statements";
+      case "vault-delta": return "Vault Delta";
+      case "vault-supply": return "Vault Supply Agreements";
       case "workflowtemplates": return "Workflow templates";
       case "workflows": return "Workflows";
       case "billing": return "Billing & Subscriptions";
@@ -453,7 +477,7 @@ export default function App() {
       case "knowledge": return "Knowledge Bases";
       case "guidance": return "Guidance";
       case "help": return "Help & Support";
-      case "research": return "AI Legal Research";
+      case "research": return "Research";
       case "admin":return "Administration";
       case "tasker":return "Tasker";
       case "desk":return "Document desk";
@@ -509,7 +533,7 @@ export default function App() {
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               className="flex-1 flex flex-col min-h-full h-full"
             >
-              <React.Suspense fallback={<p role="status" className="p-6">Opening workspace…</p>}>{renderPage()}</React.Suspense>
+              <ErrorBoundary resetKey={currentPage} fullScreen={false}><React.Suspense fallback={<p role="status" className="p-6">Opening workspace…</p>}>{renderPage()}</React.Suspense></ErrorBoundary>
             </motion.div>
           </AnimatePresence>
         </div>

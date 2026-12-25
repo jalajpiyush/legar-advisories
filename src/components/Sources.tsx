@@ -9,7 +9,9 @@ export function Sources({
   requested?: boolean;
   suggestions?: string;
 }) {
-  const valid = sources.filter((s) => (s.url ? safeLink(s.url) : s.line));
+  const valid = (Array.isArray(sources) ? sources : []).filter(
+    (s) => s && (s.url ? safeLink(s.url) : s.line),
+  );
   if (!valid.length && !requested && !suggestions) return null;
   return (
     <section className="answer-sources">

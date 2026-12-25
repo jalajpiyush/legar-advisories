@@ -7,7 +7,7 @@ export interface PageSEO {
 
 export const PAGE_SEO_MAP: Record<string, PageSEO> = {
   admin:{title:"Administration – Legal Advisories",description:"Manage workspace access and assistant settings.",canonical:"https://legaladvisories.in/workspace/admin"},
-  desk:{title:"Document desk – Legal Advisories",description:"Search your workspace, compare drafts and review client documents.",canonical:"https://legaladvisories.in/workspace/desk"},
+  desk:{title:"Document Desk – Legal Advisories",description:"Search your workspace, compare drafts and review client documents.",canonical:"https://legaladvisories.in/workspace/desk"},
   integrations:{title:"Integrations – Legal Advisories",description:"Prepare email, calendar and Word drafts.",canonical:"https://legaladvisories.in/integrations"},
   landing: {
     title: "Legal Advisories – Your Personal Lawyer, Anytime",
@@ -30,12 +30,12 @@ export const PAGE_SEO_MAP: Record<string, PageSEO> = {
     canonical: "https://legaladvisories.in/contact",
   },
   research: {
-    title: "Legal Research – Legal Advisories",
+    title: "Research – Legal Advisories",
     description: "High-precision case law search, statutory precedent analysis, and multi-bench judicial intelligence.",
     canonical: "https://legaladvisories.in/legal-research",
   },
   "legal-research": {
-    title: "Legal Research – Legal Advisories",
+    title: "Research – Legal Advisories",
     description: "High-precision case law search, statutory precedent analysis, and multi-bench judicial intelligence.",
     canonical: "https://legaladvisories.in/legal-research",
   },
@@ -45,12 +45,12 @@ export const PAGE_SEO_MAP: Record<string, PageSEO> = {
     canonical: "https://legaladvisories.in/document-analysis",
   },
   billing: {
-    title: "Pricing & Subscription Plans – Legal Advisories",
+    title: "Billing – Legal Advisories",
     description: "Transparent pricing tiers for independent advocates, corporate legal departments, and enterprise law firms.",
     canonical: "https://legaladvisories.in/pricing",
   },
   pricing: {
-    title: "Pricing & Subscription Plans – Legal Advisories",
+    title: "Billing – Legal Advisories",
     description: "Transparent pricing tiers for independent advocates, corporate legal departments, and enterprise law firms.",
     canonical: "https://legaladvisories.in/pricing",
   },
@@ -75,19 +75,176 @@ export const PAGE_SEO_MAP: Record<string, PageSEO> = {
     canonical: "https://legaladvisories.in/disclaimer",
   },
   dashboard: {
-    title: "Workspace Overview – Legal Advisories",
+    title: "Dashboard – Legal Advisories",
     description: "Access your active matters, recent contract drafts, statutory research threads, and firm workspace intelligence.",
     canonical: "https://legaladvisories.in/dashboard",
   },
   generator: {
-    title: "Contract & Agreement Generator – Legal Advisories",
+    title: "Generator – Legal Advisories",
     description: "Draft compliant NDAs, service contracts, vendor agreements, and commercial instruments in minutes.",
-    canonical: "https://legaladvisories.in/generator",
+    canonical: "https://legaladvisories.in/workspace/generator",
   },
   compliance: {
-    title: "Court deadlines – Legal Advisories",
-    description: "Track ROC filings, statutory deadlines, GST/PAN compliance, and regulatory mandates across business entities.",
-    canonical: "https://legaladvisories.in/compliance",
+    title: "Court Deadlines – Legal Advisories",
+    description: "Track court dates, statutory deadlines and filing reminders for your matters.",
+    canonical: "https://legaladvisories.in/workspace/compliance",
+  },
+  // Workspace pages: every route gets its own browser title instead of
+  // falling back to the homepage title.
+  cases: {
+    title: "Cases – Legal Advisories",
+    description: "Your matters, hearings and case papers in one place.",
+    canonical: "https://legaladvisories.in/workspace/cases",
+  },
+  library: {
+    title: "Documents – Legal Advisories",
+    description: "Documents saved in your workspace.",
+    canonical: "https://legaladvisories.in/workspace/library",
+  },
+  options: {
+    title: "Settings – Legal Advisories",
+    description: "Account, appearance and practice settings.",
+    canonical: "https://legaladvisories.in/workspace/options",
+  },
+  help: {
+    title: "Help – Legal Advisories",
+    description: "Help and support for Legal Advisories.",
+    canonical: "https://legaladvisories.in/workspace/help",
+  },
+  workflows: {
+    title: "Workflows – Legal Advisories",
+    description: "Repeatable legal workflows for your practice.",
+    canonical: "https://legaladvisories.in/workspace/workflows",
+  },
+  workflowtemplates: {
+    title: "Workflow Templates – Legal Advisories",
+    description: "Ready-made workflow templates to start from.",
+    canonical: "https://legaladvisories.in/workspace/workflowtemplates",
+  },
+  vault: {
+    title: "Vault – Legal Advisories",
+    description: "Files kept in your vault.",
+    canonical: "https://legaladvisories.in/workspace/vault",
+  },
+  "vault-statements": {
+    title: "Vault Statements – Legal Advisories",
+    description: "Statements kept in your vault.",
+    canonical: "https://legaladvisories.in/workspace/vault-statements",
+  },
+  "vault-delta": {
+    title: "Vault Delta – Legal Advisories",
+    description: "Delta files kept in your vault.",
+    canonical: "https://legaladvisories.in/workspace/vault-delta",
+  },
+  "vault-supply": {
+    title: "Vault Supply Agreements – Legal Advisories",
+    description: "Supply agreements kept in your vault.",
+    canonical: "https://legaladvisories.in/workspace/vault-supply",
+  },
+  tasker: {
+    title: "Tasker – Legal Advisories",
+    description: "Tasks and follow-ups for your matters.",
+    canonical: "https://legaladvisories.in/workspace/tasker",
+  },
+  history: {
+    title: "History – Legal Advisories",
+    description: "Your earlier chats and work.",
+    canonical: "https://legaladvisories.in/workspace/history",
+  },
+  "shared-threads": {
+    title: "Shared Threads – Legal Advisories",
+    description: "Chats shared with you and by you.",
+    canonical: "https://legaladvisories.in/workspace/shared-threads",
+  },
+  guidance: {
+    title: "Guidance – Legal Advisories",
+    description: "Step-by-step legal guidance.",
+    canonical: "https://legaladvisories.in/workspace/guidance",
+  },
+  knowledge: {
+    title: "Knowledge Bases – Legal Advisories",
+    description: "Knowledge bases for your workspace.",
+    canonical: "https://legaladvisories.in/workspace/knowledge",
+  },
+  create: {
+    title: "Templates – Legal Advisories",
+    description: "Document templates to draft from.",
+    canonical: "https://legaladvisories.in/workspace/create",
+  },
+  overview: {
+    title: "Overview – Legal Advisories",
+    description: "Today at a glance: open tasks, deadlines and clients.",
+    canonical: "https://legaladvisories.in/workspace/overview",
+  },
+  calendar: {
+    title: "Calendar – Legal Advisories",
+    description: "Your practice calendar and deadlines.",
+    canonical: "https://legaladvisories.in/workspace/calendar",
+  },
+  tasks: {
+    title: "Task Board – Legal Advisories",
+    description: "Tasks for your practice, by status.",
+    canonical: "https://legaladvisories.in/workspace/tasks",
+  },
+  timesheet: {
+    title: "Time Tracking – Legal Advisories",
+    description: "Time recorded against your matters.",
+    canonical: "https://legaladvisories.in/workspace/timesheet",
+  },
+  intake: {
+    title: "Client Intake – Legal Advisories",
+    description: "New client enquiries and intake.",
+    canonical: "https://legaladvisories.in/workspace/intake",
+  },
+  clients: {
+    title: "Clients – Legal Advisories",
+    description: "Your clients in one place.",
+    canonical: "https://legaladvisories.in/workspace/clients",
+  },
+  partners: {
+    title: "Partners – Legal Advisories",
+    description: "Partners in your practice.",
+    canonical: "https://legaladvisories.in/workspace/partners",
+  },
+  records: {
+    title: "Records – Legal Advisories",
+    description: "Practice records and files.",
+    canonical: "https://legaladvisories.in/workspace/records",
+  },
+  skills: {
+    title: "Skills – Legal Advisories",
+    description: "Skills you can apply in chat.",
+    canonical: "https://legaladvisories.in/workspace/skills",
+  },
+  connections: {
+    title: "Connections – Legal Advisories",
+    description: "Connected accounts for your workspace.",
+    canonical: "https://legaladvisories.in/workspace/connections",
+  },
+  activity: {
+    title: "Activity – Legal Advisories",
+    description: "Recent workflow activity in your workspace.",
+    canonical: "https://legaladvisories.in/workspace/activity",
+  },
+  "data-processing": {
+    title: "Data Processing – Legal Advisories",
+    description: "How Legal Advisories processes your data.",
+    canonical: "https://legaladvisories.in/data-processing",
+  },
+  dpa: {
+    title: "Data Processing – Legal Advisories",
+    description: "How Legal Advisories processes your data.",
+    canonical: "https://legaladvisories.in/data-processing",
+  },
+  "cookie-policy": {
+    title: "Cookie Preferences – Legal Advisories",
+    description: "Your cookie choices for Legal Advisories.",
+    canonical: "https://legaladvisories.in/cookie-policy",
+  },
+  cookies: {
+    title: "Cookie Preferences – Legal Advisories",
+    description: "Your cookie choices for Legal Advisories.",
+    canonical: "https://legaladvisories.in/cookie-policy",
   },
   tips: {
     title: "Tips – Legal Advisories",

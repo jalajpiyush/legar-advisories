@@ -44,8 +44,8 @@ export function Footer({ onNavigate }: FooterProps) {
             <h4 className="text-sm font-semibold text-gray-900 dark:text-neutral-100 mb-4">Support</h4>
             <ul className="space-y-3">
               <li>
-                <a href="mailto:support@legaladvisories.example.com" className="text-sm text-gray-500 dark:text-neutral-400 hover:text-gray-900 dark:text-neutral-100 transition-colors">
-                  Contact Us
+                <a href="mailto:legaladvisoriesofficial@gmail.com" className="text-sm text-gray-500 dark:text-neutral-400 hover:text-gray-900 dark:text-neutral-100 transition-colors">
+                  legaladvisoriesofficial@gmail.com
                 </a>
               </li>
             </ul>

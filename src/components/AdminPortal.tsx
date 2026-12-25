@@ -29,11 +29,11 @@ export function AdminPortal() {
         setPlanStatus(data);
       } else {
         const errData = await res.json().catch(() => ({}));
-        setError(errData.error || "Failed to fetch plan status");
+        setError(errData.error || "Could not load your plan. Please try again.");
       }
     } catch (err: any) {
       console.error("Admin portal fetch error:", err);
-      setError(err.message || "Failed to load admin stats");
+      setError(err.message || "Could not load your plan. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -58,7 +58,7 @@ export function AdminPortal() {
     return (
       <div className="bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-xl p-6 shadow-sm flex items-center justify-center space-x-3 text-gray-500 dark:text-neutral-400">
         <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-        <span className="text-sm font-medium">Loading Admin Portal metrics...</span>
+        <span className="text-sm font-medium">Loading your plan and usage…</span>
       </div>
     );
   }
@@ -82,7 +82,7 @@ export function AdminPortal() {
   const docLimit = planStatus?.limits?.docLimit;
 
   return (
-    <div className="bg-white dark:bg-neutral-900 text-slate-900 rounded-2xl p-6 shadow-xl border border-slate-200 space-y-6">
+    <div className="bg-white dark:bg-neutral-900 text-slate-900 dark:text-neutral-100 rounded-2xl p-6 shadow-xl border border-slate-200 space-y-6">
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-600 text-xs p-3 rounded-xl flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
@@ -93,10 +93,10 @@ export function AdminPortal() {
       {/* Primary Metrics Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {/* Current Plan */}
-        <div className="bg-white dark:bg-neutral-900 border border-slate-200 rounded-xl p-4 flex flex-col justify-between">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Current Plan</p>
+        <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-4 flex flex-col justify-between">
+          <p className="text-xs font-medium text-slate-500 dark:text-neutral-400 uppercase tracking-wider">Current Plan</p>
           <div className="mt-2 flex items-center justify-between gap-2">
-            <span className="text-xl font-black text-slate-900 uppercase tracking-wide">{plan}</span>
+            <span className="text-xl font-black text-slate-900 dark:text-neutral-100 uppercase tracking-wide">{plan}</span>
             <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
               subStatus === 'active' 
                 ? 'bg-emerald-100 text-emerald-700 border-emerald-200' 
@@ -105,33 +105,33 @@ export function AdminPortal() {
               {subStatus}
             </span>
           </div>
-          <p className="text-[11px] text-slate-500 mt-2 border-t border-slate-100 pt-1.5">Expiry: <span className="text-slate-900 font-medium">{expiry}</span></p>
+          <p className="text-[11px] text-slate-500 dark:text-neutral-400 mt-2 border-t border-slate-100 dark:border-neutral-800 pt-1.5">Expiry: <span className="text-slate-900 dark:text-neutral-100 font-medium">{expiry}</span></p>
         </div>
 
         {/* Subscription Status */}
-        <div className="bg-white dark:bg-neutral-900 border border-slate-200 rounded-xl p-4 flex flex-col justify-between">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Subscription Status</p>
+        <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-4 flex flex-col justify-between">
+          <p className="text-xs font-medium text-slate-500 dark:text-neutral-400 uppercase tracking-wider">Subscription Status</p>
           <div className="mt-2 flex items-center gap-2">
             <div className={`w-2.5 h-2.5 rounded-full shrink-0 ${subStatus === 'active' ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
-            <span className="text-lg font-bold text-slate-900 capitalize">{subStatus}</span>
+            <span className="text-lg font-bold text-slate-900 dark:text-neutral-100 capitalize">{subStatus}</span>
           </div>
-          <p className="text-[11px] text-slate-500 mt-2 border-t border-slate-100 pt-1.5">SSOT Validation Active</p>
+          <p className="text-[11px] text-slate-500 dark:text-neutral-400 mt-2 border-t border-slate-100 dark:border-neutral-800 pt-1.5">Your plan limits apply as shown on this page.</p>
         </div>
 
         {/* Usage Stats (Chats & Docs) */}
-        <div className="bg-white dark:bg-neutral-900 border border-slate-200 rounded-xl p-4 flex flex-col justify-between">
-          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Usage Counters</p>
+        <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-4 flex flex-col justify-between">
+          <p className="text-xs font-medium text-slate-500 dark:text-neutral-400 uppercase tracking-wider">Your usage</p>
           <div className="mt-2 space-y-1.5 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-500 font-medium">Chats:</span>
-              <span className="font-mono font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 text-[11px] whitespace-nowrap">
-                {plan === 'free' ? `${chatUsedToday} / 20 day` : plan === 'individual' ? `${chatUsedMonth} / 500 mo` : 'Unlimited'}
+              <span className="text-slate-500 dark:text-neutral-400 font-medium">Chats:</span>
+              <span className="font-mono font-bold text-slate-900 dark:text-neutral-100 bg-slate-100 dark:bg-neutral-800 px-2 py-0.5 rounded border border-slate-200 dark:border-neutral-700 text-[11px] whitespace-nowrap">
+                {plan === 'free' ? `${chatUsedToday} of 20 today` : plan === 'individual' ? `${chatUsedMonth} of 500 this month` : 'Unlimited'}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-500 font-medium">Docs:</span>
-              <span className="font-mono font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 text-[11px] whitespace-nowrap">
-                {plan === 'free' ? `${docUsedToday} / 3 day` : plan === 'individual' ? `${docUsedMonth} / 100 mo` : 'Unlimited'}
+              <span className="text-slate-500 dark:text-neutral-400 font-medium">Docs:</span>
+              <span className="font-mono font-bold text-slate-900 dark:text-neutral-100 bg-slate-100 dark:bg-neutral-800 px-2 py-0.5 rounded border border-slate-200 dark:border-neutral-700 text-[11px] whitespace-nowrap">
+                {plan === 'free' ? `${docUsedToday} of 3 today` : plan === 'individual' ? `${docUsedMonth} of 100 this month` : 'Unlimited'}
               </span>
             </div>
           </div>

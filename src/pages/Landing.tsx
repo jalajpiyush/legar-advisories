@@ -245,7 +245,7 @@ export function Landing({
   ][index]
   const [name, question, title, answer, intro, source, next] = examples[index];
   useEffect(() => {
-    if (resource) document.title = resource[0] + " | Legal Advisories";
+    if (resource) document.title = resource[0] + " – Legal Advisories";
     if (location.hash)
       requestAnimationFrame(() =>
         document.getElementById(location.hash.slice(1))?.scrollIntoView(),

@@ -144,7 +144,7 @@ export function ContactSales({ onBack }: ContactSalesProps) {
                   <input 
                     type="text" 
                     placeholder="First Name" 
-                    className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors" 
+                    className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors bg-white text-gray-900 placeholder:text-gray-500" 
                     required 
                     id="first_name" value={formData.first_name}
                     onChange={(e) => setFormData({...formData, first_name: e.target.value})}
@@ -155,7 +155,7 @@ export function ContactSales({ onBack }: ContactSalesProps) {
                   <input 
                     type="text" 
                     placeholder="Last Name" 
-                    className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors" 
+                    className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors bg-white text-gray-900 placeholder:text-gray-500" 
                     required 
                     id="last_name" value={formData.last_name}
                     onChange={(e) => setFormData({...formData, last_name: e.target.value})}
@@ -169,7 +169,7 @@ export function ContactSales({ onBack }: ContactSalesProps) {
                   <input 
                     type="email" 
                     placeholder="Business Email Address" 
-                    className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors" 
+                    className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors bg-white text-gray-900 placeholder:text-gray-500" 
                     required 
                     id="email" value={formData.email}
                     onChange={(e) => setFormData({...formData, email: e.target.value})}
@@ -180,7 +180,7 @@ export function ContactSales({ onBack }: ContactSalesProps) {
                   <input 
                     type="text" 
                     placeholder="Company Name" 
-                    className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors" 
+                    className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors bg-white text-gray-900 placeholder:text-gray-500" 
                     required 
                     id="company" value={formData.company}
                     onChange={(e) => setFormData({...formData, company: e.target.value})}
@@ -194,7 +194,7 @@ export function ContactSales({ onBack }: ContactSalesProps) {
                   <input 
                     type="text" 
                     placeholder="Job Title" 
-                    className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors" 
+                    className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors bg-white text-gray-900 placeholder:text-gray-500" 
                     required 
                     id="job_title" value={formData.job_title}
                     onChange={(e) => setFormData({...formData, job_title: e.target.value})}
@@ -205,7 +205,7 @@ export function ContactSales({ onBack }: ContactSalesProps) {
                   <input 
                     type="tel" 
                     placeholder="Phone Number" 
-                    className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors" 
+                    className="w-full px-4 py-3.5 border border-gray-300 dark:border-neutral-700 rounded-sm text-[15px] outline-none focus:border-gray-500 transition-colors bg-white text-gray-900 placeholder:text-gray-500" 
                     id="phone" value={formData.phone}
                     onChange={(e) => setFormData({...formData, phone: e.target.value})}
                   />

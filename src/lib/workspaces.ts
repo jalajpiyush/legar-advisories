@@ -157,6 +157,7 @@ export function createWorkspace(data: {
 
   const updated = [...workspaces, newWorkspace];
   localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+  void import('./cloudStore').then(m => m.pushWorkspacesToCloud()).catch(() => {});
   setActiveWorkspace(newWorkspace.id);
   return newWorkspace;
 }
@@ -165,6 +166,7 @@ export function deleteWorkspace(workspaceId: string, userDisplayName?: string | 
   const workspaces = getWorkspaces(userDisplayName);
   const updated = workspaces.filter(w => w.id !== workspaceId);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+  void import('./cloudStore').then(m => m.pushWorkspacesToCloud()).catch(() => {});
   
   const currentActive = typeof window !== 'undefined' ? localStorage.getItem(ACTIVE_WORKSPACE_KEY) : null;
   if (currentActive === workspaceId) {

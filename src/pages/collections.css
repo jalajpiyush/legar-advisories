@@ -725,3 +725,15 @@ body[data-page="contact-sales"] .follow-content .mt-12 p {
 }
 @media(max-width:740px){.la .app-prompt>div{min-height:4.8em}}
 @media(prefers-reduced-motion:reduce){.la *,.follow-content *{animation:none!important;transition:none!important}}
+/* Audit fix 25 Dec: contact page is a light surface (see .follow-content
+   above), so its form card, labels, inputs and placeholders must stay
+   dark-on-light even when the app theme is dark. Labels are visible
+   label elements in ContactSales.tsx; this only fixes their contrast. */
+body[data-page="contact-sales"] .follow-content .shadow-2xl{background:#fff;color:#161413}
+body[data-page="contact-sales"] .follow-content form label{color:#161413}
+body[data-page="contact-sales"] .follow-content form :is(input,textarea,select){background:#fff;color:#161413}
+body[data-page="contact-sales"] .follow-content form :is(input,textarea)::placeholder{color:#6b675f;opacity:1}
+body[data-page="contact-sales"] .follow-content .min-h-screen :is(h1,h2){color:#161413}
+body[data-page="contact-sales"] .follow-content .min-h-screen div.font-serif{color:#161413}
+body[data-page="contact-sales"] .follow-content .min-h-screen p{color:#514f49}
+body[data-page="contact-sales"] .follow-content form p{color:#b91c1c}
