@@ -1,3 +1,5 @@
+import {ApplicableLawPicker,useApplicableLaw} from "../components/ApplicableLaw";
+import {lawLabel,type ApplicableLaw} from "../lib/applicableLaw";
 import React, { useState, useRef } from 'react';
 import { Upload, FileText, File, FileImage, Download, Search, AlertTriangle, Check, Loader2, ListPlus, Sparkles } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
@@ -5,7 +7,9 @@ import { auth } from '../lib/auth';
 import { motion } from "motion/react";
 
 
-export function DocumentAnalysis() {
+export function DocumentAnalysis({uid,workspace}:{uid:string;workspace:string}) {
+  const [law,setLaw,autoLaw]=useApplicableLaw(uid,workspace);
+  const [documentLaw,setDocumentLaw]=useState<ApplicableLaw|null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
@@ -35,6 +39,7 @@ export function DocumentAnalysis() {
     
     const formData = new FormData();
     formData.append('file', selected);
+    formData.append('applicableLaw',JSON.stringify(law));setDocumentLaw(law);
     
     try {
       const token = await auth.currentUser?.getIdToken();
@@ -75,7 +80,7 @@ export function DocumentAnalysis() {
       const res = await fetch('/api/legal-docs/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ document_id: docId, excerpt, question })
+        body: JSON.stringify({ document_id: docId, excerpt, question,applicableLaw:documentLaw||law })
       });
       if (!res.ok) {
         throw new Error(`Server responded with status ${res.status}`);
@@ -131,6 +136,7 @@ export function DocumentAnalysis() {
           <div>
             <motion.h1 layoutId="page-title" className="text-2xl font-bold text-gray-900 dark:text-neutral-100 tracking-tight">Document Analysis</motion.h1>
             <p className="text-gray-500 dark:text-neutral-400 mt-1">Upload a legal document (PDF, DOCX, Image) for OCR, extraction, and semantic analysis.</p>
+            {!file&&<ApplicableLawPicker value={law} onChange={setLaw} onAuto={autoLaw}/>}<p className="text-xs text-gray-500 mt-2">{lawLabel(documentLaw&&file?documentLaw:law)} · Document-based review, not verified legal advice.</p>
           </div>
 
           <div className="bg-amber-50/80 border border-amber-200/60 rounded-xl p-4 flex gap-3 items-start">

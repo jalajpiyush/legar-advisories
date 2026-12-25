@@ -978,6 +978,102 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       if (body.action === "members") return json({ members: [] });
       return json({ error: "Ye workspace feature live backend par abhi uplabdh nahi hai." }, 501);
     }
+    // ----- Legal updates: asal public-source feed (Google News RSS) -----
+    // Koi nakli alert nahi: khabar asal RSS se aati hai, pasand ke topic par.
+    // Push (VAPID) aur Gmail alert ke liye keys nahi hain, woh seema saaf hai.
+    if (method === "GET" && path === "location-country") {
+      const cc = (req as any).cf?.country;
+      return json({ country: typeof cc === "string" && cc.length === 2 ? cc : null });
+    }
+    if (method === "POST" && path === "legal-updates") {
+      if (!user || !token) return json({ error: "Sign in again" }, 401);
+      const a = body.action;
+      const doc = (await fsGet(env, token, `users/${user.uid}`).catch(() => null)) || {};
+      const profile = doc.legalUpdatesProfile || null;
+      const topicQuery: Record<string,string> = {
+        employment:"employment labour law court", consumer:"consumer protection court",
+        business:"company law startup regulation", property:"property tenancy law court",
+        family:"family law inheritance court", court:"Supreme Court High Court judgment",
+        tax:"tax GST law notification", education:"education law court",
+        benefits:"government scheme law benefits", privacy:"privacy data protection law",
+        immigration:"immigration visa law", traffic:"traffic motor vehicle law",
+        criminal:"criminal law court judgment",
+      };
+      const feedItems = async () => {
+        const topics: string[] = Array.isArray(profile?.topics) && profile.topics.length ? profile.topics.slice(0,5) : ["court"];
+        const country = String(profile?.law?.country || "IN").toUpperCase().slice(0,2);
+        const seen: string[] = Array.isArray(doc.legalUpdatesSeen) ? doc.legalUpdatesSeen : [];
+        const cleared = Number(doc.legalUpdatesClearedAt || 0);
+        const cacheKey = country + ":" + topics.join(",");
+        const g: any = globalThis as any;
+        if (g.__luCache?.key === cacheKey && Date.now() - g.__luCache.at < 1800_000) {
+          return g.__luCache.items.map((it:any)=>({...it, seen: seen.includes(it.id)})).filter((it:any)=>it.created > cleared);
+        }
+        const items: any[] = [];
+        for (const t of topics) {
+          const q = encodeURIComponent((topicQuery[t] || "law court") + (country === "IN" ? " India" : ""));
+          const url = `https://news.google.com/rss/search?q=${q}&hl=en-${country}&gl=${country}&ceid=${country}:en`;
+          try {
+            const r = await fetch(url, { headers: { "user-agent": "Mozilla/5.0" } });
+            if (!r.ok) continue;
+            const xml = await r.text();
+            const blocks = xml.split("<item>").slice(1, 7);
+            for (const b of blocks) {
+              const pick = (tag:string) => {
+                const m = b.match(new RegExp(`<${tag}>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</${tag}>`));
+                return m ? m[1].replace(/<[^>]+>/g,"").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;/g,"'").trim() : "";
+              };
+              const title = pick("title"), link = pick("link"), pub = pick("pubDate"), src = pick("source");
+              if (!title || !link) continue;
+              const created = pub ? Date.parse(pub) : Date.now();
+              const id = "lu-" + Math.abs([...link].reduce((h,c)=>((h<<5)-h+c.charCodeAt(0))|0,0)).toString(36);
+              if (items.some(i=>i.id===id)) continue;
+              items.push({ id, kind:"public", title, body: src ? `Source: ${src}. Open the source to read the full report; an announcement or proposed rule is not automatically a binding law.` : "Open the source to read the full report.", created, sources:[{title: src || title, url: link}] });
+            }
+          } catch {}
+        }
+        items.sort((x,y)=>y.created-x.created);
+        const top = items.slice(0, 25);
+        g.__luCache = { key: cacheKey, at: Date.now(), items: top };
+        return top.map(it=>({...it, seen: seen.includes(it.id)})).filter(it=>it.created > cleared);
+      };
+      if (a === "count") {
+        if (!profile?.enabled) return json({ unread: 0 });
+        const items = await feedItems().catch(()=>[]);
+        return json({ unread: items.filter((i:any)=>!i.seen).length });
+      }
+      if (a === "status") {
+        const items = profile?.enabled ? await feedItems().catch(()=>[]) : [];
+        return json({ items, profile, unread: items.filter((i:any)=>!i.seen).length,
+          researchEnabled: true, mailConfigured: !!env.RESEND_API_KEY, mail: null,
+          researchStatus: profile?.enabled ? "Live public-source feed is on. New legal news for your topics appears here; device push and email alerts need administrator keys." : "Save your topics and turn on daily legal research to start the live feed.",
+          verification: { googleGmail: false, googleApps: false, microsoft: false } });
+      }
+      if (a === "save" || a === "publicSave") {
+        await fsPatch(env, token, `users/${user.uid}`, {
+          legalUpdatesProfile: { law: body.law || null, topics: Array.isArray(body.topics) ? body.topics.slice(0, 5) : [], enabled: !!body.enabled },
+        }).catch(() => false);
+        (globalThis as any).__luCache = null;
+        return json({ ok: true });
+      }
+      if (a === "publicStatus") return json({ enabled: true,
+        sources: { IN:"Live legal news feed (public sources)", US:"Live legal news feed (public sources)", GB:"Live legal news feed (public sources)", AE:"Live legal news feed (public sources)", AU:"Live legal news feed (public sources)", CA:"Live legal news feed (public sources)", SG:"Live legal news feed (public sources)" },
+        profile: profile ? { ...profile, status: profile.enabled ? "Live feed on for your selected topics." : "Feed is off. Turn it on and save." } : null });
+      if (a === "pushStatus") return json({ configured: false });
+      if (a === "pushSubscribe" || a === "pushUnsubscribe") return json({ ok: false, error: "Device push needs administrator VAPID keys. The in-app bell and feed work without it." }, 501);
+      if (a === "appStatus") return json({ apps: [] });
+      if (a === "seen") {
+        const seen: string[] = Array.isArray(doc.legalUpdatesSeen) ? doc.legalUpdatesSeen : [];
+        if (body.id && !seen.includes(String(body.id))) seen.push(String(body.id));
+        await fsPatch(env, token, `users/${user.uid}`, { legalUpdatesSeen: seen.slice(-200) }).catch(()=>false);
+        return json({ ok: true });
+      }
+      if (a === "clear") {
+        await fsPatch(env, token, `users/${user.uid}`, { legalUpdatesClearedAt: Date.now() }).catch(()=>false);
+        return json({ ok: true });
+      }
+      return json({ error: "Ye feature live backend par abhi uplabdh nahi hai. Connected apps ke liye OAuth keys chahiye." }, 501);
+    }
     if (method === "POST" && path === "extract") {
       if (!user) return json({ error: "Unauthorized" }, 401);
       const form = await req.clone().formData().catch(() => null);

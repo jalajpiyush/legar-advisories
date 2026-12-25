@@ -43,6 +43,15 @@ provider.addScope('https://www.googleapis.com/auth/userinfo.profile');
 export const googleSignIn = async () => (await signInWithPopup(auth, provider)).user;
 
 export const logout = async () => {
+  // Unenroll this device before sign-out so a shared browser does not receive
+  // notifications for the previous signed-in account.
+  try{
+    const reg=typeof navigator!=="undefined"&&"serviceWorker" in navigator?await navigator.serviceWorker.getRegistration("/"):undefined;
+    const sub=await reg?.pushManager?.getSubscription();
+    if(sub&&auth.currentUser){
+      try{await fetch("/api/legal-updates",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+await auth.currentUser.getIdToken()},body:JSON.stringify({action:"pushUnsubscribe",endpoint:sub.endpoint}),signal:AbortSignal.timeout(5000)})}finally{await sub.unsubscribe()}
+    }
+  }catch{}
   await signOut(auth);
 };
 

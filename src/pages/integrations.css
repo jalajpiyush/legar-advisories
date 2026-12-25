@@ -150,3 +150,5 @@
 .handoff textarea{height:115px;resize:vertical}
 .handoff[open]{animation:chat-rise .2s ease-out}
 @media(max-width:460px){.handoff .tools button{font-size:11px;padding:9px 2px}}
+
+.direct-account-action{margin-top:18px;border:1px solid rgba(128,128,128,.3);border-radius:12px;padding:14px}.direct-account-action h3{font-size:16px;margin:0 0 8px}.direct-account-action p{font-size:13px}.direct-account-action button:disabled{opacity:.45;cursor:not-allowed}

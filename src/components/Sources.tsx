@@ -14,8 +14,8 @@ export function Sources({
   );
   if (!valid.length && !requested && !suggestions) return null;
   return (
-    <section className="answer-sources">
-      <strong>Source checks</strong>
+    <details className="answer-sources compact-sources">
+      <summary>{valid.length ? `Sources (${valid.length})` : "Sources unavailable"}</summary>
       {requested && !valid.some((s) => s.url) && (
         <p>
           Unverified · No linked web sources returned. Check this answer
@@ -35,7 +35,7 @@ export function Sources({
           )}
           <p>
             {s.url
-              ? "Needs review · linked source only"
+              ? s.officialSource ? "Official-domain citation · review supporting authority" : "Needs review · linked source only"
               : "Passage verified · review interpretation"}{" "}
             · {s.passage}
           </p>
@@ -52,6 +52,6 @@ export function Sources({
           }
         />
       )}
-    </section>
+    </details>
   );
 }
