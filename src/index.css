@@ -91,3 +91,8 @@ body[data-page=dashboard] main textarea[placeholder="Ask Legal Advisories anythi
 body[data-page=dashboard] main .focus-within\:ring-2:focus-within{border-color:#82827e;box-shadow:0 0 0 1px #82827e}
 /* Audit fix 25 Dec: no page-level horizontal overflow (clip keeps sticky working). */
 html,body{overflow-x:clip}
+
+/* Launch check 25 Dec: media/tables never push page wider than device;
+   form fields stay >=16px on phones so iOS does not auto-zoom forms. */
+img,video,canvas,svg{max-width:100%}
+@media(max-width:767px){input,select,textarea{font-size:16px}}

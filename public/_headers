@@ -1,3 +1,13 @@
+# Launch safety headers (25 Dec 2026): stop clickjacking/content sniffing,
+# limit referrer leakage, and only allow mic/camera for this site itself
+# (voice assistant). Firebase auth helper paths below keep their own rules.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Permissions-Policy: microphone=(self), camera=(self), geolocation=(), payment=(self)
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+
 # Firebase Auth helper pages are extensionless HTML files. Cloudflare Pages
 # serves them as application/octet-stream by default, so the Google login
 # popup/iframe never runs. Force text/html (Hostinger used .htaccess for this).

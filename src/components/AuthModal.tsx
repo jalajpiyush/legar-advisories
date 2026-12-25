@@ -235,7 +235,7 @@ export function AuthModal({ isOpen, onClose }: AuthModalProps) {
                       className="mt-1"
                     />
                     <label htmlFor="terms" className="text-[12px] text-gray-600 dark:text-neutral-400 leading-tight">
-                      I accept the <a href="#" className="text-gray-900 dark:text-neutral-100 font-medium hover:underline">Terms of Service</a> and <a href="#" className="text-gray-900 dark:text-neutral-100 font-medium hover:underline">Privacy Policy</a>
+                      I accept the <a href="/terms" target="_blank" rel="noreferrer" className="text-gray-900 dark:text-neutral-100 font-medium hover:underline">Terms of Service</a> and <a href="/privacy-policy" target="_blank" rel="noreferrer" className="text-gray-900 dark:text-neutral-100 font-medium hover:underline">Privacy Policy</a>
                     </label>
                   </div>
                 )}
