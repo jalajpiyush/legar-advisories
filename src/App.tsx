@@ -59,7 +59,6 @@ export default function App() {
   const [currentPage, _setCurrentPage] = useState<PageId | "landing" | "contact-sales" | "terms" | "privacy" | "disclaimer">(() => {
     if (typeof window !== "undefined") {
       const path = window.location.pathname.replace(/^\/+|\/+$/g, "").toLowerCase();
-      if(path==="workspace/assistant")return "dashboard";
       if(path.startsWith("workspace/")&&workspaceRoutes.has(path.slice(10)))return path.slice(10) as PageId;
       if(path==="integrations") return "integrations";
       if (resource || !path) return "landing";
@@ -74,11 +73,11 @@ export default function App() {
       if (path === "generator") return "generator";
       if (path === "dashboard") return "dashboard";
     }
-    return (localStorage.getItem("currentPage")==="assistant"?"dashboard":localStorage.getItem("currentPage") as any) || "landing";
+    return (localStorage.getItem("currentPage") as any) || "landing";
   });
 
   const pageHistoryRef = React.useRef<string[]>([
-    (localStorage.getItem("currentPage")==="assistant"?"dashboard":localStorage.getItem("currentPage") as any) || "landing"
+    (localStorage.getItem("currentPage") as any) || "landing"
   ]);
   const historyIndexRef = React.useRef(0);
   const currentPageRef = React.useRef(currentPage);
@@ -86,7 +85,6 @@ export default function App() {
 
   const setCurrentPage = React.useCallback((page: any) => {
     let newPage = typeof page === 'function' ? page(currentPageRef.current) : page;
-    if(newPage==="assistant")newPage="dashboard";
     if (newPage !== currentPageRef.current) {
        const newHistory = pageHistoryRef.current.slice(0, historyIndexRef.current + 1);
        newHistory.push(newPage);
