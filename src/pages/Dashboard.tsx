@@ -803,7 +803,7 @@ export function Dashboard({ bar, workspace,
     return "Good evening";
   };
   
-  const firstName = user?.displayName ? user.displayName.split(' ')[0] : 'there';
+  const firstName = user?.displayName && user.displayName.trim().toLowerCase() !== 'legal advisories' ? user.displayName.split(' ')[0] : 'there';
 
   return (
     <div 
@@ -963,7 +963,7 @@ ${msg.content}`).join('\n\n---\n\n')}
 
       {!chatHistory.length&&<section className="welcome-chat">
         <div><img src="/favicon.svg?v=original" alt=""/>Legal Advisories</div>
-        <p>Hi {firstName}. I’m your legal AI assistant. Pick a task below or ask me a question. You can review every draft before sharing it.</p>
+        <p>Hi {firstName}. I am your personal lawyer from Legal Advisories. Tell me your matter freely, your words will go nowhere else. How can I help you today?</p>
         <div className="starter-list">
           {([
             [FilePenLine,"Draft an engagement letter","From a few facts, in your own words.","Help me draft an engagement letter. Ask about the parties, scope, fees and jurisdiction first."],

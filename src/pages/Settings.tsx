@@ -18,13 +18,13 @@ export function Settings() {
   });
 
   // Profile State
-  const [advocateName, setAdvocateName] = useState("Adv. Rajesh Sharma");
-  const [advocateTitle, setAdvocateTitle] = useState("Advocate & Legal Consultant");
-  const [bciEnrollment, setBciEnrollment] = useState("D/4821/2018");
-  const [stateBarCouncil, setStateBarCouncil] = useState("Bar Council of Delhi");
-  const [chamberName, setChamberName] = useState("SHARMA & ASSOCIATES CHAMBERS OF LAW");
-  const [chamberAddress, setChamberAddress] = useState("Chamber No. 412, Lawyers Chambers Block, High Court of Delhi, New Delhi - 110003");
-  const [defaultJurisdiction, setDefaultJurisdiction] = useState("High Court of Delhi / Supreme Court of India");
+  const [advocateName, setAdvocateName] = useState("");
+  const [advocateTitle, setAdvocateTitle] = useState("");
+  const [bciEnrollment, setBciEnrollment] = useState("");
+  const [stateBarCouncil, setStateBarCouncil] = useState("");
+  const [chamberName, setChamberName] = useState("");
+  const [chamberAddress, setChamberAddress] = useState("");
+  const [defaultJurisdiction, setDefaultJurisdiction] = useState("");
 
   // AI Engine State
   const [aiEngine, setAiEngine] = useState("gemini-flash");

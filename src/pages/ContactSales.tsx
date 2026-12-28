@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { db } from '../lib/auth';
 import { collection, addDoc } from 'firebase/firestore';
+import { countries } from '../lib/applicableLaw';
 
 interface ContactSalesProps {
   onBack: () => void;
@@ -241,7 +242,7 @@ export function ContactSales({ onBack }: ContactSalesProps) {
                     id="country" defaultValue="India"
                     onChange={(e) => setFormData({...formData, country: e.target.value})}
                   >
-                    <option value="India">India</option>
+                    {countries.map(c=><option key={c.code} value={c.name}>{c.name}</option>)}
                   </select>
                   <div className="absolute inset-y-0 right-4 flex items-center pointer-events-none text-gray-500 dark:text-neutral-400">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>

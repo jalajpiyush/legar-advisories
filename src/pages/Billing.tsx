@@ -9,13 +9,13 @@ const DEFAULT_PLANS = [
   {
     id: "plan_free",
     heading: "Starter",
-    description: "Explore AI-powered legal assistance with limited daily usage. Perfect for students and first-time users.",
+    description: "Explore Legal Advisories with limited daily usage. Perfect for students and first-time users.",
     monthlyPrice: 0,
     yearlyPrice: 0,
     isFree: true,
     featuresTitle: "",
     features: [
-      "20 AI chats/day",
+      "20 chats/day",
       "3 document uploads/day",
       "Basic legal research",
       "Document summaries",
@@ -30,7 +30,7 @@ const DEFAULT_PLANS = [
     yearlyPrice: 4790,
     featuresTitle: "",
     features: [
-      "500 AI chats/month",
+      "500 chats/month",
       "100 document uploads",
       "Contract analysis",
       "Legal notice review",
@@ -42,15 +42,15 @@ const DEFAULT_PLANS = [
   {
     id: "plan_lawyer",
     heading: "For Lawyers & Professionals",
-    description: "Built for advocates, consultants, startups, and professionals who need advanced legal AI.",
+    description: "Built for advocates, consultants, startups, and professionals.",
     monthlyPrice: 1999,
     yearlyPrice: 19190,
     featuresTitle: "",
     features: [
-      "Unlimited AI chats",
+      "Unlimited chats",
       "Unlimited document analysis",
       "OCR for scanned PDFs",
-      "AI contract drafting",
+      "Contract drafting",
       "Case law research"
     ]
   }

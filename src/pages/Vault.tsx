@@ -26,7 +26,7 @@ export function Vault({ activeFolderId }: VaultProps) {
           title: file.name,
           type: "Uploaded",
           folder: localActiveFolder || "Default",
-          date: new Date().toLocaleDateString(),
+          date: new Date().toLocaleDateString('en-GB'),
           size: (file.size / 1024).toFixed(0) + " KB"
         });
       }
@@ -55,7 +55,7 @@ export function Vault({ activeFolderId }: VaultProps) {
         <div className="flex items-center justify-between mb-6">
           <div>
             <motion.h1 layoutId="page-title" className="text-2xl font-serif text-gray-900 dark:text-neutral-100 mb-1">Vault</motion.h1>
-            <motion.p layoutId="page-description" className="text-[14px] text-gray-500 dark:text-neutral-400">Secure storage for your confidential documents and contracts.</motion.p>
+            <motion.p layoutId="page-description" className="text-[14px] text-gray-500 dark:text-neutral-400">Files added here stay in this browser on this device only. They are not uploaded to a cloud vault and will be removed if browser site data is cleared.</motion.p>
           </div>
           <div>
             <input 

@@ -401,7 +401,7 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
         <button id="sidebar-templates-btn" aria-current={currentPage==="skills"?"page":undefined} onClick={()=>go("skills")}>
           <GraduationCap size={18}/>{chat?"Skills":"Templates"}{chat&&<ChevronDown size={13}/>}
         </button>
-        {chat&&<button className="connector-link" aria-current={currentPage==="connections"?"page":undefined} onClick={()=>go("connections")}><Cable size={16}/>Connectors</button>}
+        {chat&&<button className="connector-link" aria-current={currentPage==="connections"?"page":undefined} onClick={()=>go("connections")}><Cable size={16}/>Connections</button>}
         <button className="connector-link" aria-current={currentPage==="legal-updates"?"page":undefined} onClick={()=>go("legal-updates")}><Bell size={16}/>Legal updates</button>
         <button className="connector-link" onClick={()=>go("tasker")}><Nav.ListChecks size={16}/>Tasker</button>
         <div className={chat?"corner-recents":"contents"}>
@@ -540,7 +540,7 @@ export function Sidebar({ currentPage, onPageChange, isOpen, onToggle, onLogout,
 
       </div>
 
-      {chat&&<footer className="rail-footer"><button title="Account settings" onClick={()=>go("options")}>{(user?.displayName||user?.email||"LA").slice(0,2).toUpperCase()}</button><button onClick={()=>section?go("dashboard"):document.getElementById("sidebar-new-chat-btn")?.click()}><SquarePen size={15}/>{section?"Ask AI":"New chat"}</button></footer>}
+      {chat&&<footer className="rail-footer"><button title="Sign out" aria-label="Sign out" onClick={()=>onLogout?.()}><LogOut size={15}/></button><button title="Account settings" onClick={()=>go("options")}>{(user?.displayName||user?.email||"LA").slice(0,2).toUpperCase()}</button><button onClick={()=>section?go("dashboard"):document.getElementById("sidebar-new-chat-btn")?.click()}><SquarePen size={15}/>{section?"Ask your lawyer":"New chat"}</button></footer>}
       {!chat&&<div className="mt-auto p-4 space-y-1 border-t border-gray-200 dark:border-neutral-800/60">
         {chat&&<button className="corner-collapse" title="Collapse Sidebar" onClick={onToggle}><SidebarIcon size={16}/>Close sidebar</button>}
         <button 

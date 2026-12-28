@@ -186,7 +186,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
 
   // Legal Practice & Jurisdiction Settings
   const [jurisdiction, setJurisdiction] = useState(() => 
-    localStorage.getItem("legal_advisories_jurisdiction") || "Supreme Court of India"
+    localStorage.getItem("legal_advisories_jurisdiction") || ""
   );
   const [criminalRegime, setCriminalRegime] = useState(() => 
     localStorage.getItem("legal_advisories_criminal_regime") || "dual"
@@ -195,24 +195,24 @@ export function Options({ user, onUpdate }: OptionsProps) {
     localStorage.getItem("legal_advisories_citation_style") || "scc"
   );
   const [barCouncil, setBarCouncil] = useState(() => 
-    localStorage.getItem("legal_advisories_bar_council") || "Bar Council of Delhi"
+    localStorage.getItem("legal_advisories_bar_council") || ""
   );
   const [bciEnrollment, setBciEnrollment] = useState(() => 
-    localStorage.getItem("legal_advisories_bci_enrollment") || "D/1482/2018"
+    localStorage.getItem("legal_advisories_bci_enrollment") || ""
   );
   const [advocateTitle, setAdvocateTitle] = useState(() => 
-    localStorage.getItem("legal_advisories_advocate_title") || "Advocate-on-Record"
+    localStorage.getItem("legal_advisories_advocate_title") || ""
   );
 
   // Letterhead & Watermarking Settings
   const [chamberName, setChamberName] = useState(() => 
-    localStorage.getItem("legal_advisories_chamber_name") || "M. K. Sharma & Associates"
+    localStorage.getItem("legal_advisories_chamber_name") || ""
   );
   const [chamberAddress, setChamberAddress] = useState(() => 
-    localStorage.getItem("legal_advisories_chamber_address") || "Chamber No. 412, Lawyers' Chambers Block, High Court of Delhi, New Delhi - 110003"
+    localStorage.getItem("legal_advisories_chamber_address") || ""
   );
   const [chamberContact, setChamberContact] = useState(() => 
-    localStorage.getItem("legal_advisories_chamber_contact") || "+91 98110 24890 · chambers@delhibar.org"
+    localStorage.getItem("legal_advisories_chamber_contact") || ""
   );
   const [watermarkText, setWatermarkText] = useState(() => 
     localStorage.getItem("legal_advisories_watermark") || "CONFIDENTIAL · ATTORNEY-CLIENT PRIVILEGED"
@@ -469,7 +469,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
                       type="text"
                       value={bciEnrollment}
                       onChange={(e) => setBciEnrollment(e.target.value)}
-                      placeholder="e.g. D/1482/2018"
+                      placeholder="Your enrollment number"
                       className="w-full bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-lg px-3 py-2 text-[13px] font-mono text-gray-900 dark:text-neutral-100 focus:outline-none focus:border-blue-600"
                     />
                   </div>
@@ -1217,7 +1217,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
                   <div className="flex items-center justify-between py-3 border-b border-gray-50">
                     <div>
                       <h3 className="text-[14px] font-medium text-gray-900 dark:text-neutral-100">Data Sharing</h3>
-                      <p className="text-[13px] text-gray-500 dark:text-neutral-400">Allow anonymous data collection to improve the product.</p>
+                      <p className="text-[13px] text-gray-500 dark:text-neutral-400">Share anonymized usage data to improve the product. Off by default.</p>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer">
                       <input type="checkbox" className="sr-only peer" />
