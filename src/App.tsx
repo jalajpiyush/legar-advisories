@@ -56,7 +56,7 @@ const workspaceRoutes = new Set([...Object.keys(pages),"legal-updates","tasker",
 export default function App() {
  const [draft,setDraft]=useState<{title:string,content:string,tool?:number;when?:string}|undefined>(undefined)
 
-  const [currentPage, _setCurrentPage] = useState<PageId | "landing" | "contact-sales" | "terms" | "privacy" | "disclaimer">(() => {
+  const [currentPage, _setCurrentPage] = useState<PageId | "landing" | "contact-sales" | "terms" | "privacy" | "disclaimer" | "not-found">(() => {
     if (typeof window !== "undefined") {
       const path = window.location.pathname.replace(/^\/+|\/+$/g, "").toLowerCase();
       if(path.startsWith("workspace/")&&workspaceRoutes.has(path.slice(10)))return path.slice(10) as PageId;
@@ -72,6 +72,8 @@ export default function App() {
       if (path === "compliance") return "compliance";
       if (path === "generator") return "generator";
       if (path === "dashboard") return "dashboard";
+      if (["login","signup","dpa","cookies","status","legal-updates"].includes(path)) return "landing";
+      if (path) return "not-found";
     }
     return (localStorage.getItem("currentPage") as any) || "landing";
   });
@@ -393,6 +395,7 @@ export default function App() {
   if(currentPage==="terms")return <PublicFrame><Terms onBack={home}/></PublicFrame>
   if(currentPage==="privacy")return <PublicFrame><Privacy onBack={home}/></PublicFrame>
   if(currentPage==="disclaimer")return <PublicFrame><Disclaimer onBack={home}/></PublicFrame>
+  if(currentPage==="not-found")return <PublicFrame><main className="grid min-h-[60dvh] place-items-center p-6 text-center"><section className="space-y-4"><h1 className="text-3xl font-serif">Page not found</h1><p className="text-sm opacity-70">This page does not exist on Legal Advisories.</p><button className="underline" onClick={home}>Go to homepage</button></section></main></PublicFrame>
 
   if(!currentUser)return <div role="status" className="grid h-dvh place-items-center">Opening workspace…</div>;
   if(import.meta.env.PROD&&(gate.uid!==currentUser.uid||gate.message))return <main className="grid min-h-dvh place-items-center bg-neutral-950 text-stone-100 p-6"><section className="max-w-md space-y-5"><h1 className="text-2xl">Legal Advisories</h1><p role="status">{gate.uid!==currentUser.uid?"Checking access…":gate.message}</p><button className="underline mr-6" onClick={()=>location.reload()}>Retry</button><button onClick={()=>logout()}>Sign out</button></section></main>
@@ -464,7 +467,7 @@ export default function App() {
   const getPageTitle = () => {
     if(Object.hasOwn(pages,currentPage))return pages[currentPage as keyof typeof pages];
     switch (currentPage) {
-      case "dashboard": return "Assistant";
+      case "dashboard": return "Your lawyer";
       case "vault": return "Vault";
       case "vault-statements": return "Vault Statements";
       case "vault-delta": return "Vault Delta";

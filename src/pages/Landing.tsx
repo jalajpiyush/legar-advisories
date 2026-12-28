@@ -272,7 +272,7 @@ export function Landing({
           ) : (
             <>
               <div className="intro">
-                <h1>Your legal AI coworker.<br/><em>From research to resolution.</em></h1>
+                <h1>Your personal lawyer.<br/><em>From research to resolution.</em></h1>
                 <p>Research cases, review contracts and draft documents with your team in one workspace.</p>
                 <div className="hero-choices">
                   <a href="/signup">Get started free <ArrowRight size={16}/></a>
@@ -341,7 +341,7 @@ export function Landing({
               <section id="pricing" className="la-block plan-section">
                 <h2>Choose how to get started.</h2>
                 <div className="plan-pair">
-                  <article><small>Individual</small><h3>Free to start</h3><p>{allowance?<>Start each day with {allowance.daily} credits.{allowance.bonus>0&&<> Earn up to {allowance.bonus} more by rating replies.</>}</>:"Try chat, compare drafts and review sample documents."}</p><p>One credit per successful AI reply or edit. Your daily balance appears in chat.</p><a href="/signup">Get started free <ArrowRight size={15}/></a></article>
+                  <article><small>Individual</small><h3>Free to start</h3><p>{allowance?<>Start each day with {allowance.daily} credits.{allowance.bonus>0&&<> Earn up to {allowance.bonus} more by rating replies.</>}</>:"Try chat, compare drafts and review sample documents."}</p><p>One credit per successful reply or edit. Your daily balance appears in chat.</p><a href="/signup">Get started free <ArrowRight size={15}/></a></article>
                   <article><small>Law firms</small><h3>Team walkthrough</h3><p>Explore shared client documents, review roles and version history.</p><p>Discuss pricing and usage limits for your team before choosing a plan.</p><a href="/contact">Book a demo <ArrowRight size={15}/></a></article>
                 </div>
               </section>
@@ -354,7 +354,7 @@ export function Landing({
                   ],
                   [
                     "How should I check an answer?",
-                    "Compare it with the full document and verify every citation against a current official source. AI can miss context or make mistakes.",
+                    "Compare it with the full document and verify every citation against a current official source. Replies can miss context or make mistakes.",
                   ],
                   [
                     "Can I upload confidential documents?",
