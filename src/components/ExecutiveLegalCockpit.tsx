@@ -66,7 +66,7 @@ export function ExecutiveLegalCockpit({
           Legal Advisories Studio
         </h1>
         <p className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400 max-w-xl mx-auto font-normal">
-          AI-assisted legal research, statutory interpretation (BNS/BNSS), and contract drafting for modern legal practice.
+          Lawyer-led legal research, statutory interpretation (BNS/BNSS), and contract drafting for modern legal practice.
         </p>
       </div>
 

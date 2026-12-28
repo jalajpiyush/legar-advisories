@@ -61,7 +61,7 @@ export function LegalChat() {
       });
 
       if (!res.ok) {
-        throw new Error("Failed to connect to local AI engine.");
+        throw new Error("Failed to connect to lawyer service.");
       }
 
       const data = await res.json();
@@ -145,7 +145,7 @@ export function LegalChat() {
     } catch (error: any) {
       setMessages(prev => [...prev, { 
         role: "assistant", 
-        content: `**Error:** Unable to reach the local LLM. Ensure your AI engine (e.g. Ollama) is running and configured correctly in Settings.\n\n*Details: ${error.message}*` 
+        content: `**Error:** Unable to reach your lawyer. Please check your connection and try again.\n\n*Details: ${error.message}*` 
       }]);
     } finally {
       setIsLoading(false);

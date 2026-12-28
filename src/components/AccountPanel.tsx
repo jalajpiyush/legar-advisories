@@ -122,7 +122,7 @@ export function AccountPanel({
       <h3>Use an app in the current chat</h3>
       <p>
         Read-only access for this chat session. Search your account, then select
-        one item to attach. Sending the chat shares that item with the AI
+        one item to attach. Sending the chat shares that item with your lawyer
         service.
       </p>
       <input

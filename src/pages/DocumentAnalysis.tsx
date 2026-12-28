@@ -65,7 +65,7 @@ export function DocumentAnalysis({uid,workspace}:{uid:string;workspace:string}) 
       setImprovements(data.improvements || []);
     } catch (err) {
       console.error(err);
-      setFile(null);setFailure("No analysis was generated. Check the file format, sign-in and AI service, then retry.");
+      setFile(null);setFailure("No analysis was generated. Check the file format, sign-in and service, then retry.");
     } finally {
       setUploading(false);
       setAnalyzing(false);
@@ -192,7 +192,7 @@ export function DocumentAnalysis({uid,workspace}:{uid:string;workspace:string}) 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 border-t border-gray-100 dark:border-neutral-800">
                     <div className="space-y-6">
                       <div>
-                        <h4 className="text-sm font-bold text-gray-900 dark:text-neutral-100 uppercase tracking-wider mb-3">AI Summary</h4>
+                        <h4 className="text-sm font-bold text-gray-900 dark:text-neutral-100 uppercase tracking-wider mb-3">Summary</h4>
                         <div className="prose prose-sm text-gray-700 dark:text-neutral-300 leading-relaxed bg-gray-50 dark:bg-neutral-900 p-4 rounded-lg">
                           <ReactMarkdown>{summary}</ReactMarkdown>
                         </div>

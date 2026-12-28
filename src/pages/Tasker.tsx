@@ -439,7 +439,7 @@ function Board({
             </p>
             <div className="task-summary">
               <strong>1 credit on success</strong> ·{" "}
-              {count > 1 ? count + 1 : count} planned AI requests
+              {count > 1 ? count + 1 : count} planned requests
               <small>
                 {data.credits} personal credits left · {data.used}/{policy.cap}{" "}
                 client tasks today

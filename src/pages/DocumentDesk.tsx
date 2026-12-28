@@ -330,7 +330,7 @@ function Editor({
             )}
           </div>
           <p>
-            AI edits send this draft to the configured model. Check each change
+            Edits send this draft to your lawyer's service. Check each change
             before saving.
           </p>
           <div className="desk-row">

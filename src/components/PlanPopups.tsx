@@ -14,9 +14,9 @@ import { activatePayUPlan } from "../services/payuService";
 // never see these popups.
 const ADMIN_EMAILS = ["legaladvisoriesofficial@gmail.com", "jalaj5475@gmail.com"];
 const PLAN_FEATURES: Record<string, string[]> = {
-  individual: ["500 AI chats/month", "100 document uploads", "Contract analysis", "Legal notice review", "Export PDF", "Priority support"],
-  lawyer: ["Unlimited AI chats", "Unlimited document analysis", "OCR for scanned PDFs", "AI contract drafting", "Case law research"],
-  enterprise: ["Unlimited AI chats", "Unlimited document analysis", "Team features", "Priority support"],
+  individual: ["500 lawyer chats/month", "100 document uploads", "Contract analysis", "Legal notice review", "Export PDF", "Priority support"],
+  lawyer: ["Unlimited lawyer chats", "Unlimited document analysis", "OCR for scanned PDFs", "Contract drafting", "Case law research"],
+  enterprise: ["Unlimited lawyer chats", "Unlimited document analysis", "Team features", "Priority support"],
 };
 type Kind = "activating" | "success" | "failed" | "expiring" | "expired" | "limit";
 interface Popup { kind: Kind; message?: string }

@@ -45,8 +45,8 @@ export function ContractReview() {
   return (
     <div className="p-8 max-w-7xl mx-auto flex flex-col h-full">
       <div className="mb-8">
-        <motion.h1 layoutId="page-title" className="text-2xl font-bold text-gray-100">AI Contract Review & OCR</motion.h1>
-        <p className="text-sm text-gray-500 dark:text-neutral-400 mt-1">Upload scanned documents, PDFs, or DOCX for local AI extraction and clause analysis.</p>
+        <motion.h1 layoutId="page-title" className="text-2xl font-bold text-gray-100">Contract Review & OCR</motion.h1>
+        <p className="text-sm text-gray-500 dark:text-neutral-400 mt-1">Upload scanned documents, PDFs, or DOCX for extraction and clause analysis.</p>
       </div>
 
       {!file && (
@@ -79,7 +79,7 @@ export function ContractReview() {
             className="w-16 h-16 border-4 border-gray-800 dark:border-neutral-200 border-t-indigo-500 rounded-full mb-6"
           />
           <h3 className="text-xl font-medium text-gray-200">
-            {isUploading ? "Extracting Document Text (OCR)..." : "AI Multi-Agent Analysis..."}
+            {isUploading ? "Extracting Document Text (OCR)..." : "Contract Analysis..."}
           </h3>
           <p className="text-sm text-gray-500 dark:text-neutral-400 mt-2 font-mono">
             {isAnalyzing ? "> Vectorizing context & running compliance checks..." : "> Running layout analysis"}
@@ -137,7 +137,7 @@ export function ContractReview() {
               <div className="flex justify-between items-center mb-4">
                 <h3 className="text-lg font-semibold text-gray-100 flex items-center">
                   <Zap className="w-5 h-5 text-indigo-400 mr-2" />
-                  AI Analysis Summary
+                  Analysis Summary
                 </h3>
                 <ExportMenu title="Contract Review Analysis" content={analysisReport} buttonVariant="icon" />
               </div>

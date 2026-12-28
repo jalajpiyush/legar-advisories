@@ -11,7 +11,7 @@ import { motion } from "motion/react";
 const optionTabs = [
   { id: "legal", label: "Practice & Jurisdiction", icon: Scale },
   { id: "letterhead", label: "Letterhead & Watermark", icon: Building2 },
-  { id: "engine", label: "AI Rigor & Guardrails", icon: Sparkles },
+  { id: "engine", label: "Lawyer Rigor & Guardrails", icon: Sparkles },
   { id: "appearance", label: "Appearance", icon: Sun },
   { id: "privacy", label: "Privilege & Security", icon: Shield },
   { id: "account", label: "Advocate Profile", icon: User },
@@ -218,7 +218,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
     localStorage.getItem("legal_advisories_watermark") || "CONFIDENTIAL · ATTORNEY-CLIENT PRIVILEGED"
   );
 
-  // AI Rigor & Guardrails
+  // Lawyer Rigor & Guardrails
   const [strictStatutoryCheck, setStrictStatutoryCheck] = useState(() => 
     localStorage.getItem("legal_advisories_strict_statutory") !== "false"
   );
@@ -376,7 +376,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
                     Statutory Criminal Regime
                   </label>
                   <p className="text-[12px] text-gray-500 dark:text-neutral-400 mb-3">
-                    Select how the AI handles the transition between old colonial codes and the Bharatiya Sanhitas (2023).
+                    Select how your lawyer handles the transition between old colonial codes and the Bharatiya Sanhitas (2023).
                   </p>
                   <div className="space-y-2">
                     {[
@@ -646,7 +646,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
                   <div>
                     <h2 className="text-xl font-bold text-gray-900 dark:text-neutral-100 flex items-center gap-2.5">
                       <Sparkles className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                      AI Reasoning Rigor & Guardrails
+                      Lawyer Reasoning Rigor & Guardrails
                     </h2>
                     <p className="text-[14px] text-gray-500 dark:text-neutral-400 mt-1">
                       Enforce statutory verification depth, automated PII scrubbing, and court fee calculations.
@@ -743,7 +743,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
                           Attorney-Client Privilege & Zero Retention Standard
                         </div>
                         <p className="text-[12px] text-neutral-400 mt-1 leading-relaxed">
-                          All case records, notices, and client queries are encrypted in transit and at rest. Prompts and legal drafts are strictly excluded from AI model training datasets in compliance with Indian Evidence Act Section 126 & BCI Professional Ethics Rules.
+                          All case records, notices, and client queries are encrypted in transit and at rest. Prompts and legal drafts are strictly excluded from model training datasets in compliance with Indian Evidence Act Section 126 & BCI Professional Ethics Rules.
                         </p>
                       </div>
                     </div>
@@ -1012,7 +1012,7 @@ export function Options({ user, onUpdate }: OptionsProps) {
                       <div className="space-y-4">
                         <div>
                           <div className="flex justify-between text-sm mb-1">
-                            <span className="text-gray-600 dark:text-neutral-400">AI Chats</span>
+                            <span className="text-gray-600 dark:text-neutral-400">Lawyer Chats</span>
                             <span className="font-medium text-gray-900 dark:text-neutral-100">
                               {dashboardData.usage?.chat || 0} / {(dashboardData.limits?.chat ?? -1) === -1 ? 'Unlimited' : dashboardData.limits.chat}
                             </span>

@@ -55,7 +55,7 @@ const articles: Record<string, Entry> = {
 const content: Record<string, Entry> = {
   blog: [
     "Blog",
-    "Practical guides for legal teams using AI. Explore contract reviews, research checks and the everyday work of running a matter.",
+    "Practical guides for legal teams with their lawyer. Explore contract reviews, research checks and the everyday work of running a matter.",
   ],
   workflows: [
     "Legal workflows",
@@ -166,7 +166,7 @@ const content: Record<string, Entry> = {
     ],
     [
       "Human review",
-      "AI can miss context. Confirm facts and authorities before relying on a draft.",
+      "A draft can miss context. Confirm facts and authorities before relying on a draft.",
     ],
   ],
   partners: [
@@ -272,7 +272,7 @@ function Status() {
         {result}
       </h2>
       <p>
-        This checks the application server only. Sign-in, AI and external
+        This checks the application server only. Sign-in, lawyer service and external
         providers are not monitored here.
       </p>
       <button onClick={check}>Check again</button>

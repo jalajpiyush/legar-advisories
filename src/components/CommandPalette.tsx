@@ -44,9 +44,9 @@ const pages: { id: PageId; label: string; icon: React.ElementType; category: str
 ];
 
 const aiActions = [
-  { id: 'ai-review', label: 'Review Contract with AI', icon: Sparkles, category: 'AI Actions' },
-  { id: 'ai-summarize', label: 'Summarize Document', icon: Sparkles, category: 'AI Actions' },
-  { id: 'ai-draft', label: 'Draft Legal Notice', icon: Wand2, category: 'AI Actions' },
+  { id: 'ai-review', label: 'Review Contract with Your Lawyer', icon: Sparkles, category: 'Lawyer Actions' },
+  { id: 'ai-summarize', label: 'Summarize Document', icon: Sparkles, category: 'Lawyer Actions' },
+  { id: 'ai-draft', label: 'Draft Legal Notice', icon: Wand2, category: 'Lawyer Actions' },
 ];
 
 export function CommandPalette({ onNavigate,find }: CommandPaletteProps) {
@@ -103,7 +103,7 @@ export function CommandPalette({ onNavigate,find }: CommandPaletteProps) {
 
     if (item.category === 'Pages') {
       onNavigate(item.id as PageId);
-    } else if (item.category === 'AI Actions') {
+    } else if (item.category === 'Lawyer Actions') {
       if(item.id==="ai-summarize"){onNavigate("document-analysis");return}
       const prompt=item.id==="ai-review"?"Review the attached contract for risks and suggest revisions.":"Draft a legal notice for ";
       if(document.body.dataset.page==="dashboard")window.dispatchEvent(new CustomEvent("use-template",{detail:{prompt}}));
@@ -173,7 +173,7 @@ export function CommandPalette({ onNavigate,find }: CommandPaletteProps) {
                 ) : (
                   <div className="flex flex-col gap-1">
                     {/* Render Categories */}
-                    {['Actions', 'Pages', 'AI Actions', 'Files'].map(category => {
+                    {['Actions', 'Pages', 'Lawyer Actions', 'Files'].map(category => {
                       const categoryItems = filteredItems.filter(i => i.category === category);
                       if (categoryItems.length === 0) return null;
                       

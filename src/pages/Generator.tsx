@@ -291,9 +291,9 @@ export function Generator({uid,workspace}:{uid:string;workspace:string}) {
 
             <div className="bg-blue-50 dark:bg-blue-900/10 border border-blue-100 dark:border-blue-900/30 rounded-xl p-5 flex flex-col gap-3">
               <div className="flex items-center gap-2 text-blue-700 dark:text-blue-400 font-medium">
-                <Wand2 className="w-5 h-5" /> AI Assist
+                <Wand2 className="w-5 h-5" /> Lawyer Assist
               </div>
-              <p className="text-sm text-blue-600 dark:text-blue-300">Describe what you need in plain English, and the AI will pre-fill the form for you.</p>
+              <p className="text-sm text-blue-600 dark:text-blue-300">Describe what you need in plain English, and your lawyer will pre-fill the form for you.</p>
               <div className="flex gap-2">
                 <input type="text" value={aiPrompt} onChange={e => setAiPrompt(e.target.value)} placeholder="e.g. I took a year off after 12th for JEE prep and need this for BTech admission..." className="flex-1 bg-white dark:bg-neutral-900 border border-blue-200 dark:border-blue-800 rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20" />
                 <button onClick={handleExtractFields} disabled={isExtracting || !aiPrompt.trim()} className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-colors">
@@ -392,7 +392,7 @@ export function Generator({uid,workspace}:{uid:string;workspace:string}) {
             <Loader2 className="w-12 h-12 animate-spin text-[var(--ink)] mb-6" />
             <h2 className="text-2xl font-serif text-gray-900 dark:text-white mb-2">Drafting Document...</h2>
             <p className="text-gray-500 dark:text-neutral-400 max-w-sm mx-auto">
-              Our AI is currently drafting your professional document based on your provided information. This will just take a moment.
+              Your lawyer is currently drafting your professional document based on your provided information. This will just take a moment.
             </p>
           </div>
         )}

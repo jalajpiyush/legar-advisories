@@ -134,7 +134,7 @@ export const chatHandler =
               content,
               sources: fileMatches(content, sourceFiles),
               model: "local-qwen",
-              roleName: "Local AI draft · verify facts and dates",
+              roleName: "Draft · verify facts and dates",
             },
           });
         } catch (e: any) {
@@ -165,7 +165,7 @@ export const chatHandler =
             "Craft airtight, complete legal contracts, notices, agreements, and affidavits with rigorous precision, protective clauses, and Indian stamp/jurisdiction requirements.",
         },
         fast: {
-          name: "Fast Legal Assistant",
+          name: "Fast Lawyer",
           recommendedModel: "gemini-3.1-flash-lite",
           rolePrompt:
             "Provide instant statutory lookups, exact section citations (BNS, BNSS, NI Act, Companies Act), definitions, limitation periods, and rapid answers with maximum speed and conciseness.",
@@ -385,7 +385,7 @@ export const chatHandler =
         .status(503)
         .json({
           error:
-            "The AI service is unavailable. No response was generated. Please retry later.",
+            "The service is unavailable. No response was generated. Please retry later.",
         });
     } catch {
       return res

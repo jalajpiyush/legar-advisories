@@ -195,7 +195,7 @@ export function Settings() {
           </div>
           <h1 className="text-2xl font-serif font-bold text-neutral-900 dark:text-neutral-100">Chamber Settings & Compliance</h1>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-            Configure your Bar Council profile, statutory concordance rules, Document Studio defaults, and AI inference backend.
+            Configure your Bar Council profile, statutory concordance rules, Document Studio defaults, and lawyer service backend.
           </p>
         </div>
 
@@ -232,7 +232,7 @@ export function Settings() {
             }`}
           >
             <Server className="w-4 h-4 shrink-0" />
-            <span>AI Engine & Latency</span>
+            <span>Lawyer Service & Speed</span>
           </button>
 
           <button 
@@ -427,7 +427,7 @@ export function Settings() {
                 <div>
                   <h2 className="text-base font-semibold text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
                     <Server className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                    AI Engine & Inference Rigor
+                    Lawyer Service & Rigor
                   </h2>
                   <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
                     Choose between server-accelerated Google Gemini models or an on-premise local LLM (Ollama/vLLM) for complete air-gapped security.

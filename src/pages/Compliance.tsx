@@ -74,7 +74,7 @@ export function Compliance() {
       }
     } catch (e) {
       console.error(e);
-      setAiResponse("Failed to get response from AI. Please try again.");
+      setAiResponse("Failed to get response from your lawyer. Please try again.");
     } finally {
       setLoadingAi(false);
     }
@@ -99,7 +99,7 @@ export function Compliance() {
               <ShieldCheck className="h-6 w-6 text-green-600" />
               Compliance Manager
             </motion.h1>
-            <motion.p layoutId="page-description" className="mt-1 text-sm text-neutral-500">Track due dates, store documents, and get AI guidance.</motion.p>
+            <motion.p layoutId="page-description" className="mt-1 text-sm text-neutral-500">Track due dates, store documents, and get guidance from your lawyer.</motion.p>
           </div>
           
           <div className="flex items-center gap-4">
@@ -132,7 +132,7 @@ export function Compliance() {
                 onClick={() => setActiveTab('ai')}
                 className={cn("flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-md transition-colors", activeTab === 'ai' ? 'bg-[#c6a87c] text-white shadow-sm' : 'text-[#c6a87c] hover:bg-neutral-200')}
               >
-                <Sparkles className="h-4 w-4" /> AI Assistant
+                <Sparkles className="h-4 w-4" /> Your Lawyer
               </button>
             </div>
           </div>
@@ -266,7 +266,7 @@ export function Compliance() {
             <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 shadow-sm h-[600px] flex flex-col overflow-hidden">
               <div className="p-4 border-b border-neutral-100 bg-neutral-50/50">
                 <h2 className="font-semibold text-neutral-900 flex items-center gap-2">
-                  <Sparkles className="h-5 w-5 text-[#c6a87c]" /> AI Compliance Assistant
+                  <Sparkles className="h-5 w-5 text-[#c6a87c]" /> Your Compliance Lawyer
                 </h2>
                 <p className="text-xs text-neutral-500 mt-1">Ask questions about required filings, due dates, or general Indian corporate compliance.</p>
               </div>

@@ -872,7 +872,7 @@ export function Dashboard({ bar, workspace,
                     : 'text-neutral-500 dark:text-neutral-400'
                 }`}>
                   {showIncognitoToast.active 
-                    ? 'History paused · AI providers still process requests' 
+                    ? 'History paused · Service providers still process requests' 
                     : 'Standard mode · Chats saved to your private history'}
                 </span>
               </div>
@@ -963,7 +963,7 @@ ${msg.content}`).join('\n\n---\n\n')}
 
       {!chatHistory.length&&<section className="welcome-chat">
         <div><img src="/favicon.svg?v=original" alt=""/>Legal Advisories</div>
-        <p>Hi {firstName}. I am your personal lawyer from Legal Advisories. Tell me your matter freely, your words will go nowhere else. How can I help you today?</p>
+        <p>Hello, I am your personal lawyer from Legal Advisories. Tell me your matter freely, your words will go nowhere else. How can I help you today?</p>
         <div className="starter-list">
           {([
             [FilePenLine,"Draft an engagement letter","From a few facts, in your own words.","Help me draft an engagement letter. Ask about the parties, scope, fees and jurisdiction first."],
@@ -1120,7 +1120,7 @@ ${msg.content}`).join('\n\n---\n\n')}
                     </button>
 
                     {/* Thumbs up / down feedback */}
-                    {msg.model==="guide"&&<small>General guidance · verify locally</small>}{msg.model==="safety"&&<small>Emergency guidance · free</small>}{msg.model==="intake"&&<small>Intake guidance · free</small>}{msg.model==="local-qwen"&&<small>Local AI draft · verify facts and dates</small>}<FeedbackButtons receipt={msg.receipt} />
+                    {msg.model==="guide"&&<small>General guidance · verify locally</small>}{msg.model==="safety"&&<small>Emergency guidance · free</small>}{msg.model==="intake"&&<small>Intake guidance · free</small>}{msg.model==="local-qwen"&&<small>Draft · verify facts and dates</small>}<FeedbackButtons receipt={msg.receipt} />
 
                   </div>
 
@@ -1177,7 +1177,7 @@ ${msg.content}`).join('\n\n---\n\n')}
           {destination!==null && <div className="selected-destination">
             <button className="app-token" onClick={()=>selectDestination(null)} title="Remove selected app"><ChatMark id={destination}/>{destinations[destination]}<X size={13}/></button>
             {prompt.trim() && !uploadedFiles.length
-              ? <button className="use-text" onClick={()=>reviewDraft(destination,matter.trim()||"Legal Advisories",prompt)} title="Review your text without sending it to AI">Use my text <ArrowUpRight size={14}/></button>
+              ? <button className="use-text" onClick={()=>reviewDraft(destination,matter.trim()||"Legal Advisories",prompt)} title="Review your text without sending it anywhere">Use my text <ArrowUpRight size={14}/></button>
               : <small>Review after reply</small>}
           </div>}
           <textarea 

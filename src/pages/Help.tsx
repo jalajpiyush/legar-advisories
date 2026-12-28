@@ -5,7 +5,7 @@ const help=[
   ["How do I use an app?","Type @ in chat or select Apps. Choose a destination and review the draft before opening it. Email and calendar links can include draft content in browser history. Remove sensitive details first.","dashboard"],
   ["How do I create a workflow?","Choose Create workflow, enter a name and instructions, then save. Open the workflow and choose Review in chat to edit the prompt and send it.","workflows"],
   ["How do I track deadlines?","Add a task and due date in Compliance. Select the calendar icon to prepare an event. You must save it in your calendar to receive notifications.","compliance"],
-  ["What does Incognito do?","It skips chat history and training records for text chat. AI providers still process requests. Standard chats can be saved locally and on the server. Avoid sensitive information unless your organization has approved this use.","dashboard"],
+  ["What does Incognito do?","It skips chat history and training records for text chat. Service providers still process requests. Standard chats can be saved locally and on the server. Avoid sensitive information unless your organization has approved this use.","dashboard"],
 ];
 export function Help(){
   const [value,set]=useState("");
