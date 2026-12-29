@@ -237,7 +237,7 @@ export function History({ onResume }: HistoryProps) {
                                 {item.messages.map((msg, idx) => (
                                   <div key={idx} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
                                     <div className={`flex max-w-[92%] sm:max-w-[85%] min-w-0 ${msg.role === "user" ? "flex-row-reverse" : "flex-row"} gap-3 sm:gap-4`}>
-                                      <div className={`w-8 h-8 flex items-center justify-center shrink-0 ${msg.role === "user" ? "bg-gray-200 dark:bg-neutral-700 text-gray-800 dark:text-neutral-200 rounded-xl" : "bg-black rounded-full"}`}>
+                                      <div className={`w-8 h-8 flex items-center justify-center shrink-0 ${msg.role === "user" ? "bg-gray-200 dark:bg-neutral-700 text-gray-800 dark:text-neutral-200 rounded-xl" : isDelAlphaHost ? "" : "bg-black rounded-full"}`}>
                                         {msg.role === "user" ? (
                                           auth.currentUser?.photoURL ? (
                                             <img src={auth.currentUser.photoURL} alt="User" className="w-8 h-8 rounded-xl object-cover" referrerPolicy="no-referrer" />
@@ -246,7 +246,7 @@ export function History({ onResume }: HistoryProps) {
                                               {auth.currentUser?.displayName ? auth.currentUser.displayName.substring(0, 1).toUpperCase() : auth.currentUser?.email ? auth.currentUser.email.substring(0, 1).toUpperCase() : "U"}
                                             </span>
                                           )
-                                        ) : isDelAlphaHost ? <img src="/delalpha-logo-white.svg" alt="Del Alpha" className="w-[72%] h-auto select-none" /> : <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
+                                        ) : isDelAlphaHost ? <img src="/delalpha-logo.svg?v=2" alt="Delalpha" className="w-full h-auto select-none dark:invert" /> : <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
                                       </div>
                                       <div className={`p-4 rounded-2xl min-w-0 break-words ${msg.role === "user" ? "bg-gray-100 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100" : "bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800/80 shadow-sm text-gray-800 dark:text-neutral-200"}`}>
                                         <div className="text-[15px] prose prose-gray max-w-none break-words prose-p:leading-relaxed dark:prose-invert">

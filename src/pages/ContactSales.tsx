@@ -67,8 +67,8 @@ export function ContactSales({ onBack }: ContactSalesProps) {
       <div className="min-h-screen flex flex-col font-sans bg-white dark:bg-neutral-900 relative">
         <div className="w-full flex justify-between items-center px-6 md:px-12 py-6 absolute top-0 left-0 right-0 z-20">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 bg-black rounded flex items-center justify-center">
-              {isDelAlphaHost ? <img src="/delalpha-logo-white.svg" alt="Del Alpha" className="w-[72%] h-auto select-none" /> : <span className="text-white font-serif text-[20px] font-bold">L</span>}
+            <div className={`w-9 h-9 flex items-center justify-center ${isDelAlphaHost ? "" : "bg-black rounded"}`}>
+              {isDelAlphaHost ? <img src="/delalpha-logo.svg?v=2" alt="Delalpha" className="w-full h-auto select-none dark:invert" /> : <span className="text-white font-serif text-[20px] font-bold">L</span>}
             </div>
             <div className="font-serif text-xl md:text-2xl font-medium tracking-tight text-black dark:text-white">Legal Advisories</div>
           </div>
@@ -103,8 +103,8 @@ export function ContactSales({ onBack }: ContactSalesProps) {
       {/* Top Header section */}
       <div className="w-full flex justify-between items-center px-6 md:px-12 py-6 absolute top-0 left-0 right-0 z-20">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 bg-black rounded flex items-center justify-center">
-            {isDelAlphaHost ? <img src="/delalpha-logo-white.svg" alt="Del Alpha" className="w-[72%] h-auto select-none" /> : <span className="text-white font-serif text-[20px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
+          <div className={`w-9 h-9 flex items-center justify-center ${isDelAlphaHost ? "" : "bg-black rounded"}`}>
+            {isDelAlphaHost ? <img src="/delalpha-logo.svg?v=2" alt="Delalpha" className="w-full h-auto select-none dark:invert" /> : <span className="text-white font-serif text-[20px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
           </div>
           <div className="font-serif text-xl md:text-2xl font-medium tracking-tight text-black dark:text-white">Legal Advisories</div>
         </div>

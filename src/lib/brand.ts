@@ -1,6 +1,6 @@
 // Domain-based branding: one website, two names.
 // legaladvisories.in (and every other host) -> Legal Advisories.
-// delalpha.com / www.delalpha.com -> Del Alpha with the Δα logo.
+// delalpha.com / www.delalpha.com -> Delalpha with the Δα logo.
 // Fonts, layout and design are untouched; only the name and logo switch.
 
 export const isDelAlphaHost =
@@ -8,17 +8,17 @@ export const isDelAlphaHost =
   (window.location.hostname === "delalpha.com" ||
     window.location.hostname === "www.delalpha.com");
 
-export const brandName = isDelAlphaHost ? "Del Alpha" : "Legal Advisories";
+export const brandName = isDelAlphaHost ? "Delalpha" : "Legal Advisories";
 export const brandDomain = isDelAlphaHost ? "delalpha.com" : "legaladvisories.in";
-export const brandLogo = isDelAlphaHost ? "/delalpha-logo.svg" : "/favicon.svg?v=original";
+export const brandLogo = isDelAlphaHost ? "/delalpha-logo.svg?v=2" : "/favicon.svg?v=original";
 export const brandLogoWhite = "/delalpha-logo-white.svg";
 
 export function brandText(text: string): string {
   if (!isDelAlphaHost || !text) return text;
   return text
-    .replace(/Legal Advisories/g, "Del Alpha")
+    .replace(/Legal Advisories/g, "Delalpha")
     .replace(/legaladvisories\.in/g, "delalpha.com")
-    .replace(/\/favicon\.svg(\?v=original)?/g, "/delalpha-logo.svg");
+    .replace(/\/favicon\.svg(\?v=original)?/g, "/delalpha-logo.svg?v=2");
 }
 
 const ATTRS = ["title", "alt", "placeholder", "aria-label", "content"];
@@ -45,13 +45,13 @@ function fixNode(root: Node) {
   }
   if (el.tagName === "IMG") {
     const src = el.getAttribute("src") || "";
-    if (src.includes("/favicon.svg")) el.setAttribute("src", "/delalpha-logo.svg");
+    if (src.includes("/favicon.svg")) { el.setAttribute("src", "/delalpha-logo.svg?v=2"); if (!el.closest(".la")) el.classList.add("dark:invert"); }
   }
   if (el.tagName === "LINK") {
     const rel = el.getAttribute("rel") || "";
     const href = el.getAttribute("href") || "";
     if (rel.includes("icon") && href.includes("/favicon.svg")) {
-      el.setAttribute("href", "/delalpha-logo.svg");
+      el.setAttribute("href", "/delalpha-logo.svg?v=2");
     } else if (rel === "canonical" && href.includes("legaladvisories.in")) {
       el.setAttribute("href", brandText(href));
     }
@@ -67,7 +67,7 @@ function fixNode(root: Node) {
 
 let started = false;
 
-// On the Del Alpha domain, swap the name/logo everywhere it renders,
+// On the Delalpha domain, swap the name/logo everywhere it renders,
 // including screens that mount later (dashboard, chat, settings...).
 export function applyBrand() {
   if (!isDelAlphaHost || started || typeof document === "undefined") return;

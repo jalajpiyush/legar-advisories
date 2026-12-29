@@ -183,7 +183,7 @@ export function LegalChat() {
               className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
             >
               <div className={`flex max-w-[80%] ${msg.role === "user" ? "flex-row-reverse" : "flex-row"}`}>
-                <div className={`w-8 h-8 flex items-center justify-center shrink-0 ${msg.role === "user" ? "bg-gray-200 dark:bg-neutral-700 text-gray-800 dark:text-neutral-200 rounded-xl ml-3" : "bg-black rounded-full mr-3"}`}>
+                <div className={`w-8 h-8 flex items-center justify-center shrink-0 ${msg.role === "user" ? "bg-gray-200 dark:bg-neutral-700 text-gray-800 dark:text-neutral-200 rounded-xl ml-3" : isDelAlphaHost ? "mr-3" : "bg-black rounded-full mr-3"}`}>
                   {msg.role === "user" ? (
                     auth.currentUser?.photoURL ? (
                       <img src={auth.currentUser.photoURL} alt="User" className="w-8 h-8 rounded-xl object-cover" referrerPolicy="no-referrer" />
@@ -192,7 +192,7 @@ export function LegalChat() {
                         {auth.currentUser?.displayName ? auth.currentUser.displayName.substring(0, 1).toUpperCase() : auth.currentUser?.email ? auth.currentUser.email.substring(0, 1).toUpperCase() : "U"}
                       </span>
                     )
-                  ) : isDelAlphaHost ? <img src="/delalpha-logo-white.svg" alt="Del Alpha" className="w-[72%] h-auto select-none" /> : <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
+                  ) : isDelAlphaHost ? <img src="/delalpha-logo.svg?v=2" alt="Delalpha" className="w-full h-auto select-none dark:invert" /> : <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
                 </div>
                 <div 
                   className={`p-4 rounded-2xl ${msg.role === "user" ? "bg-indigo-600 text-white" : "bg-gray-800 text-gray-200 border border-gray-700/50"}`}>
@@ -211,8 +211,8 @@ export function LegalChat() {
           {isLoading && (
             <div className="flex justify-start">
               <div className="flex max-w-[80%] flex-row">
-                <div className="w-8 h-8 flex items-center justify-center shrink-0 bg-black rounded-full mr-3">
-                  {isDelAlphaHost ? <img src="/delalpha-logo-white.svg" alt="Del Alpha" className="w-[72%] h-auto select-none" /> : <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
+                <div className={`w-8 h-8 flex items-center justify-center shrink-0 mr-3 ${isDelAlphaHost ? "" : "bg-black rounded-full"}`}>
+                  {isDelAlphaHost ? <img src="/delalpha-logo.svg?v=2" alt="Delalpha" className="w-full h-auto select-none dark:invert" /> : <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
                 </div>
                 <div className="p-4 rounded-2xl bg-gray-800 text-gray-200 border border-gray-700/50">
                   <div className="flex space-x-2">

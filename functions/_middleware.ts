@@ -1,8 +1,8 @@
 // Canonical hosts: www.legaladvisories.in -> legaladvisories.in and
 // www.delalpha.com -> delalpha.com (301, path kept).
 // Domain-based branding: the same website shows "Legal Advisories" on
-// legaladvisories.in and "Del Alpha" (with the Δα logo) on delalpha.com.
-// For Del Alpha HTML responses the name, domain, title/meta and favicon
+// legaladvisories.in and "Delalpha" (with the Δα logo) on delalpha.com.
+// For Delalpha HTML responses the name, domain, title/meta and favicon
 // are swapped here on the server, so even the first paint and link
 // previews carry the right brand. The contact email is left untouched.
 export async function onRequest(context: {
@@ -24,9 +24,9 @@ export async function onRequest(context: {
   if (!type.includes("text/html")) return response;
   const html = await response.text();
   const branded = html
-    .replaceAll("Legal Advisories", "Del Alpha")
-    .replaceAll("https://legaladvisories.in/favicon.svg", "https://delalpha.com/delalpha-logo.svg")
-    .replaceAll("/favicon.svg?v=original", "/delalpha-logo.svg")
+    .replaceAll("Legal Advisories", "Delalpha")
+    .replaceAll("https://legaladvisories.in/favicon.svg", "https://delalpha.com/delalpha-logo.svg?v=2")
+    .replaceAll("/favicon.svg?v=original", "/delalpha-logo.svg?v=2")
     .replaceAll("legaladvisories.in", "delalpha.com");
   const headers = new Headers(response.headers);
   headers.delete("content-length");

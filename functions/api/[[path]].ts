@@ -389,11 +389,11 @@ async function fsSet(env: Env, token: string, path: string, data: any): Promise<
 }
 
 // ---------- AI: OpenAI primary, Gemini fallback (REST, no SDK) ----------
-// Domain-based branding: delalpha.com speaks as Del Alpha, every other
+// Domain-based branding: delalpha.com speaks as Delalpha, every other
 // host as Legal Advisories. Only the name swaps; wording stays identical.
 function brandText(text: string, url: URL): string {
   if (url.hostname !== "delalpha.com" && url.hostname !== "www.delalpha.com") return text;
-  return text.replaceAll("Legal Advisories", "Del Alpha");
+  return text.replaceAll("Legal Advisories", "Delalpha");
 }
 // Chat system prompt: training/style.txt from the user's v1.0.0 zip.
 // Additions directed by the user: language rule + greeting (24 Dec 2026) and
