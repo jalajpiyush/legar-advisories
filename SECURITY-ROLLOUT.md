@@ -19,3 +19,18 @@ This draft targets the Cloudflare Pages Functions API, existing Vite UI and Fire
 Run `node --test tests/cloudflare-regression.test.mjs` with Node 24 (no secrets or network). Then run `npm ci`, `npm run lint`, `npm run build` and exercise the browser on a test environment. Test two accounts, two browser tabs, payment callbacks and document uploads with non-confidential fixtures. Never use real client files for verification.
 
 Do not merge until all staging checks pass.
+
+## Preview setup (only the Preview environment, never Production)
+
+The PR's Cloudflare preview originally reported missing AI and Firestore credentials. A successful preview deployment is not sufficient for an authenticated end-to-end test.
+
+1. Create a dedicated test Firebase project, e.g. a project ID distinct from `legal-advisories`. Enable Firestore in the default database and the test sign-in method. Deploy these rules to **that test project only**. Register a Firebase web app for the test project and authorize the specific preview hostname if needed.
+2. For the Cloudflare Pages **preview build**, set `VITE_REQUIRE_STAGING_FIREBASE=true` and `VITE_FIREBASE_CONFIG_JSON` to the test project's public Firebase web app configuration JSON (apiKey, authDomain, projectId, appId and optional public Firebase fields). Do not put a private key or a service-account JSON in a VITE variable.
+3. For the Cloudflare Pages **preview Functions runtime**, set `REQUIRE_STAGING_FIREBASE=true`, `FIREBASE_PROJECT_ID` to the exact same test project, and the encrypted secret `FIREBASE_SERVICE_ACCOUNT_JSON` for a least-privilege service account belonging to that test project. Keep all private credentials in the provider dashboards, not GitHub, chat, or browser code.
+4. Add a dedicated, capped `OPENAI_API_KEY` as a preview-only secret. If payment testing is needed, add the PayU test merchant credentials and test endpoint only; do not use live payment credentials.
+5. Rebuild/redeploy the preview. Before signing in, inspect `/api/health`. Confirm `stagingRequired: true`, `stagingValid: true`, the exact test `firebaseProjectId`, and `trustedUsageConfigured: true`. The health endpoint checks config shape/project only, not actual IAM permissions. Confirm the public web app config matches the test project too.
+6. Use synthetic documents and two test accounts. Check PDF/DOCX/scans, legal citations, quota races, account switching, conflicts, and PayU test transactions. Do not sign in with real clients or use real client records.
+
+The preview switches are opt-in, not set automatically by this PR. Until the isolated config is supplied, the old default Firebase project still applies; **do not sign in to the unconfigured preview**. The frontend guard rejects missing/production config when enabled; the Functions guard rejects missing/production project IDs before auth or data access. The service-account project is checked on trusted quota/payment writes.
+
+The non-deploying Delalpha verification workflow runs the security regression suite and a separate npm build/lint job. The local equivalent is `npm run test:security` with Node 24 (no dependencies, network or secrets required for the test suite). Existing hosting-provider PR previews can independently rebuild when commits are pushed.
