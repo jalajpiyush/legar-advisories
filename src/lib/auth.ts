@@ -15,8 +15,15 @@ import { getFirestore } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { getAnalytics, isSupported } from 'firebase/analytics';
 
-import firebaseConfig from '../../firebase-applet-config.json';
+import originalFirebaseConfig from '../../firebase-applet-config.json';
+import { selectFirebaseClientConfig } from './firebaseClientConfig';
 
+// Set both preview variables in the preview build only; never place service-account keys in VITE_*.
+const firebaseConfig = selectFirebaseClientConfig(
+  originalFirebaseConfig,
+  typeof window !== 'undefined' ? import.meta.env?.VITE_FIREBASE_CONFIG_JSON : undefined,
+  typeof window !== 'undefined' && import.meta.env?.VITE_REQUIRE_STAGING_FIREBASE === 'true'
+);
 const app = initializeApp(firebaseConfig);
 export let analytics: any = null;
 export function startAnalytics(){
