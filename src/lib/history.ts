@@ -36,11 +36,10 @@ export function setHistoryScope(userId?: string, workspace?: string) {
     const ws = workspace || "default-workspace";
     void import("./cloudStore")
       .then(async ({ pullChatHistory, pushChatHistory }) => {
-        const server = await pullChatHistory(ws);
+        const server = await pullChatHistory(ws, userId);
         if (historyKey !== key) { pulledScopes.delete(key); return; }
         if (server === null) {
-          const local = getHistory();
-          if (local.length && historyKey === key) pushChatHistory(ws, local);
+          pulledScopes.delete(key);
           return;
         }
         // Merge id se; dono jagah ho to naya updatedAt jeete, kuch ghume nahi.
@@ -58,7 +57,7 @@ export function setHistoryScope(userId?: string, workspace?: string) {
         if (typeof window !== "undefined")
           window.dispatchEvent(new Event("history-updated"));
         if (JSON.stringify(merged) !== JSON.stringify(server))
-          pushChatHistory(ws, merged);
+          pushChatHistory(ws, merged, userId);
       })
       .catch(() => { pulledScopes.delete(key); });
   }
@@ -85,8 +84,10 @@ export function saveHistory(items: HistoryItem[]) {
   localStorage.setItem(historyKey, JSON.stringify(items));
   // Account mein bhi save karo (debounced cloudStore mein hai).
   const ws = historyWorkspace || "default-workspace";
+  const key = historyKey;
+  const uid = JSON.parse(key)[1];
   void import("./cloudStore")
-    .then(({ pushChatHistory }) => pushChatHistory(ws, items))
+    .then(({ pushChatHistory }) => pushChatHistory(ws, items, uid))
     .catch(() => {});
   // dispatch an event so other components can know about the change
   if (typeof window !== "undefined")
