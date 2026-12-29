@@ -250,7 +250,7 @@ export async function createPayUOrderBackend(input: CreateOrderBackendInput) {
   });
 
   // Store initial PENDING payment in Firestore
-  await safeSetDoc("payments", txnid, {
+  await adminDb.collection("payments").doc(txnid).create({
     txnid,
     userId: input.userId,
     amount: parseFloat(numericAmount),
@@ -260,7 +260,6 @@ export async function createPayUOrderBackend(input: CreateOrderBackendInput) {
     couponCode: appliedCouponId,
     status: "PENDING",
     gateway: "PayU",
-    webhookSecret: 'secret_backend_webhook_token_123!@#',
     created_at: Date.now(),
     updated_at: Date.now(),
   });
@@ -281,7 +280,7 @@ export async function createPayUOrderBackend(input: CreateOrderBackendInput) {
 }
 
 /**
- * Atomically processes payment success using Firestore Transactions with safe fallback
+ * Atomically processes payment success using Firestore Transactions; no unsafe fallback
  * Guarantees idempotency and prevents duplicate webhooks/callbacks
  */
 export async function processPaymentSuccessBackend(params: {
@@ -292,13 +291,16 @@ export async function processPaymentSuccessBackend(params: {
 }) {
   const { txnid, payuMoneyId, source, rawPayload } = params;
 
-  // Fetch payment doc
-  const paymentDoc = await safeGetDoc("payments", txnid);
-  if (!paymentDoc.exists || !paymentDoc.data) {
+  if (!rawPayload || rawPayload.key !== getPayUConfig().merchantKey || String(rawPayload.status).toLowerCase() !== "success" || !verifyPayUResponseHash(rawPayload, getPayUConfig().merchantSalt)) throw new Error("Unverified payment response.");
+  // Read only trusted durable storage.
+  const paymentDoc = await adminDb.collection("payments").doc(txnid).get();
+  if (!paymentDoc.exists || !paymentDoc.data()) {
     throw new Error(`Payment document with txnid ${txnid} not found.`);
   }
 
-  const paymentData = paymentDoc.data;
+  const paymentData = paymentDoc.data()!;
+  const matches = (data: any) => data && data.currency === 'INR' && data.productinfo === rawPayload.productinfo && Number.isFinite(Number(rawPayload.amount)) && Math.round(Number(data.amount) * 100) === Math.round(Number(rawPayload.amount) * 100);
+  if (!matches(paymentData)) throw new Error('Payment does not match the stored order.');
 
   // Idempotency Check: Ignore if already marked SUCCESS
   if (paymentData.status === "SUCCESS") {
@@ -349,7 +351,13 @@ export async function processPaymentSuccessBackend(params: {
     const paymentRef = adminDb.collection("payments").doc(txnid);
     await adminDb.runTransaction(async (transaction) => {
       const pDoc = await transaction.get(paymentRef);
-      if (pDoc.data()?.status === "SUCCESS") return;
+      const current = pDoc.data();
+      if (!matches(current) || current?.userId !== userId || current?.planId !== paymentData.planId) throw new Error("Payment order changed.");
+      if (current.status === "SUCCESS") return;
+      if (current.status !== "PENDING") throw new Error("Invalid payment state.");
+      // Firestore transaction reads must occur before any writes.
+      const analyticsRef = adminDb.collection("analytics").doc("dashboard");
+      const analyticsDoc = await transaction.get(analyticsRef);
 
       transaction.set(paymentRef, {
         status: "SUCCESS",
@@ -402,8 +410,6 @@ export async function processPaymentSuccessBackend(params: {
         gateway: "PayU",
       });
 
-      const analyticsRef = adminDb.collection("analytics").doc("dashboard");
-      const analyticsDoc = await transaction.get(analyticsRef);
       const currentRevenue = analyticsDoc.exists ? Number(analyticsDoc.data()?.total_revenue || 0) : 0;
       const currentSubs = analyticsDoc.exists ? Number(analyticsDoc.data()?.total_subscriptions || 0) : 0;
 
@@ -435,87 +441,8 @@ export async function processPaymentSuccessBackend(params: {
       expiryDate: expiryDate.getTime(),
     };
   } catch (transErr: any) {
-    console.warn("Transaction warning, using safe document updates:", transErr?.message);
+    throw new Error("Payment transaction could not be committed. Reconcile before retrying.", { cause: transErr });
   }
-
-  // Fallback to safeSetDoc
-  await safeSetDoc("payments", txnid, {
-    status: "SUCCESS",
-    payuMoneyId: payuMoneyId || rawPayload?.mihpayid || rawPayload?.payuMoneyId || null,
-    updated_at: now,
-    processed_at: now,
-    processed_by: source,
-  });
-
-  await safeSetDoc("users", userId, {
-    plan: planName,
-    subscriptionStatus: "active",
-    subscription_status: "active",
-    subscriptionExpiry: expiryDate.getTime(),
-    subscription_expiry: expiryDate.getTime(),
-    updatedAt: now,
-    updated_at: now,
-  });
-
-  await safeSetDoc("subscriptions", userId, {
-    userId,
-    plan: planName,
-    planId,
-    status: "active",
-    billingCycle: isYearly ? "yearly" : "monthly",
-    paymentId: txnid,
-    startDate: now,
-    expiryDate: expiryDate.getTime(),
-    renewalDate: expiryDate.getTime(),
-    autoRenew: true,
-    amount,
-    currency: "INR",
-    gateway: "PayU",
-    payment_txnid: txnid,
-    start_date: now,
-    end_date: expiryDate.getTime(),
-    updatedAt: now,
-    updated_at: now,
-  });
-
-  await safeSetDoc(`users/${userId}/billing_history`, txnid, {
-    amount,
-    invoice_id: txnid,
-    status: "paid",
-    created_at: now,
-    plan: planName,
-    gateway: "PayU",
-  });
-
-  const currentAnalytics = await safeGetDoc("analytics", "dashboard");
-  const currentRev = currentAnalytics.exists ? Number(currentAnalytics.data?.total_revenue || 0) : 0;
-  const currentSubs = currentAnalytics.exists ? Number(currentAnalytics.data?.total_subscriptions || 0) : 0;
-
-  await safeSetDoc("analytics", "dashboard", {
-    total_revenue: currentRev + amount,
-    total_subscriptions: currentSubs + 1,
-    last_updated: now,
-  });
-
-  await safeSetDoc("audit_logs", `log_${now}_${txnid}`, {
-    event: "PAYMENT_SUCCESS",
-    userId,
-    txnid,
-    amount,
-    planName,
-    planId,
-    source,
-    timestamp: now,
-  });
-
-  return {
-    alreadyProcessed: false,
-    status: "SUCCESS",
-    txnid,
-    userId,
-    planName,
-    expiryDate: expiryDate.getTime(),
-  };
 }
 
 /**
