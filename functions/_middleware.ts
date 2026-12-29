@@ -25,8 +25,8 @@ export async function onRequest(context: {
   const html = await response.text();
   const branded = html
     .replaceAll("Legal Advisories", "Del Alpha")
-    .replaceAll("https://legaladvisories.in/favicon.svg", "https://delalpha.com/delalpha-logo.svg?v=2")
-    .replaceAll("/favicon.svg?v=original", "/delalpha-logo.svg?v=2")
+    .replaceAll("https://legaladvisories.in/favicon.svg", "https://delalpha.com/delalpha-logo.svg?v=3")
+    .replaceAll("/favicon.svg?v=original", "/delalpha-logo.svg?v=3")
     .replaceAll("legaladvisories.in", "delalpha.com");
   const headers = new Headers(response.headers);
   headers.delete("content-length");

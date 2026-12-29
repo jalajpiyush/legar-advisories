@@ -17,3 +17,10 @@
   Content-Type: text/html; charset=utf-8
 /__/auth/links
   Content-Type: text/html; charset=utf-8
+
+# Del Alpha logo must never be served stale from cache: an older cached
+# copy had a black tile behind the mark. Always revalidate.
+/delalpha-logo.svg
+  Cache-Control: public, max-age=0, must-revalidate
+/delalpha-logo-white.svg
+  Cache-Control: public, max-age=0, must-revalidate

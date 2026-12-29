@@ -96,3 +96,12 @@ html,body{overflow-x:clip}
    form fields stay >=16px on phones so iOS does not auto-zoom forms. */
 img,video,canvas,svg{max-width:100%}
 @media(max-width:767px){input,select,textarea{font-size:16px}}
+
+/* Del Alpha logo: the Δα mark sits directly on the page background.
+   No tile, square, border or shadow behind it, in any header. */
+.delalpha-host .la-brand img,
+.delalpha-host img[src*="delalpha-logo"] {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
