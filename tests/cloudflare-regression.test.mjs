@@ -10,7 +10,7 @@ const jwk = { ...publicKey.export({format:"jwk"}), kid:"test-key", alg:"RS256" }
 const project = "test-project";
 const env = { FIREBASE_PROJECT_ID: project, OPENAI_API_KEY:"mock", PAYU_MERCHANT_KEY:"mock-merchant",
   PAYU_MERCHANT_SALT:"mock-salt", FIREBASE_SERVICE_ACCOUNT_JSON:JSON.stringify({
-    client_email:"mock@example.test", private_key:privateKey.export({ type:"pkcs8",format:"pem" })
+    project_id:project, client_email:"mock@example.test", private_key:privateKey.export({ type:"pkcs8",format:"pem" })
   }) };
 const now = () => new Date(Date.now()+330*60_000).toISOString().slice(0,10);
 const tok = uid => {
@@ -126,5 +126,26 @@ test("cloud revisions reject stale writes and accounts are isolated",async()=>{
   assert.equal((await call("user/app-data",{...body,value:"stale"},"alice",env,"PUT")).status,409);
   assert.equal((await (await call("user/app-data?key=settings",undefined,"bob")).json()).value,"");
   assert.equal((await (await call("user/app-data?key=settings")).json()).value,"alice data");
+});
+test("preview guard blocks an unset or production Firebase project before authentication",async()=>{
+  const unsafe={...env,REQUIRE_STAGING_FIREBASE:"true",FIREBASE_PROJECT_ID:undefined};
+  const health=await call("health",undefined,null,unsafe);
+  assert.equal(health.status,503);
+  assert.equal((await health.json()).stagingValid,false);
+  assert.equal((await call("research",{query:"test"},null,unsafe)).status,503);
+  assert.equal((await call("health",undefined,null,{...unsafe,FIREBASE_PROJECT_ID:"legal-advisories"})).status,503);
+});
+test("preview guard confirms separate project and rejects mismatched service-account project",async()=>{
+  const safe={...env,REQUIRE_STAGING_FIREBASE:"true"};
+  const r=await call("health",undefined,null,safe);
+  assert.equal(r.status,200);
+  const state=await r.json();
+  assert.equal(state.firebaseProjectId,project);
+  assert.equal(state.stagingValid,true);
+  assert.equal(state.capabilities.trustedUsageConfigured,true);
+  const mismatched={...safe,FIREBASE_SERVICE_ACCOUNT_JSON:JSON.stringify({...JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON),project_id:"another-project"})};
+  const health=await call("health",undefined,null,mismatched);
+  assert.equal((await health.json()).capabilities.trustedUsageConfigured,false);
+  assert.equal((await call("research",{query:"test",applicableLaw:law},"alice",mismatched)).status,503);
 });
 test.after(()=>{globalThis.fetch=orig});
