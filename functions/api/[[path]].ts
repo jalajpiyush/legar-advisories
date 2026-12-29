@@ -817,6 +817,9 @@ async function sha512Hex(message: string): Promise<string> {
 // ignore hota hai. Plan/uid/cycle udf1-udf5 mein jate hain taaki callback
 // hash unhe bhi bandhe — callback par login nahi hota, hash hi suraksha hai.
 function payuNotConfigured(env: Env): Response | null {
+  // A guarded preview must never direct a user to a live checkout.
+  if (env.REQUIRE_STAGING_FIREBASE === "true" && (env.PAYU_BASE_URL || "").replace(/\/$/, "") !== "https://test.payu.in")
+    return err("Preview checkout requires the PayU test gateway.", 503);
   if (!env.PAYU_MERCHANT_KEY || !env.PAYU_MERCHANT_SALT) {
     return json({ success: false, paymentSetupIncomplete: true,
       error: "Payment setup adhura hai: PAYU_MERCHANT_KEY aur PAYU_MERCHANT_SALT dono Cloudflare mein lagne chahiye. Setup poora hone tak checkout nahi khulega." }, 501);
