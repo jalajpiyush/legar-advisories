@@ -34,3 +34,9 @@ The PR's Cloudflare preview originally reported missing AI and Firestore credent
 The preview switches are opt-in, not set automatically by this PR. Until the isolated config is supplied, the old default Firebase project still applies; **do not sign in to the unconfigured preview**. The frontend guard rejects missing/production config when enabled; the Functions guard rejects missing/production project IDs before auth or data access. The service-account project is checked on trusted quota/payment writes.
 
 The non-deploying Delalpha verification workflow runs the security regression suite and a separate npm build/lint job. The local equivalent is `npm run test:security` with Node 24 (no dependencies, network or secrets required for the test suite). Existing hosting-provider PR previews can independently rebuild when commits are pushed.
+
+## Checkout compatibility checks
+
+The full build on the prior revision passed but TypeScript exposed an obsolete browser activation import. The PayU frontend now uses the same-origin `/api/payu/create-order` response, retains every signed UDF field, validates the account, callback origin, gateway and displayed price, and never replays a payment proof from browser storage. A redirect is not a receipt; the UI confirms success only for a matching server-recorded payment identifier and active plan. Pending/unconfirmed status must not prompt duplicate payment. A guarded staging deployment requires `PAYU_BASE_URL=https://test.payu.in` on the server and accepts only the PayU test form action on the frontend. Use test credentials, never live merchant credentials, in Preview.
+
+The expanded offline regression suite covers the checkout response contract and staging gateway restriction. These tests do not access PayU or charge a payment method. A full typecheck and live sandbox settlement verification remain mandatory.
