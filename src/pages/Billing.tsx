@@ -84,6 +84,9 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
     if (status === 'success') {
       // A redirect alone does not confirm payment. The live subscription listener supplies the plan.
       window.history.replaceState({}, document.title, window.location.pathname);
+    } else if (status === 'pending') {
+      setPaymentNotice({ type: 'failed', message: 'Payment verification is pending. Contact support before trying to pay again.' });
+      window.history.replaceState({}, document.title, window.location.pathname);
     } else if (status === 'failed' || status === 'error') {
       setPaymentNotice({
         type: 'failed',
