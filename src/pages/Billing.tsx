@@ -3,6 +3,7 @@ import { CreditCard, History, Zap, CheckCircle2, AlertCircle, Tag, Check, Shield
 import { auth, db } from "../lib/auth";
 import { doc, collection, onSnapshot, getDoc } from "firebase/firestore";
 import { createPayUOrder, redirectToPayU } from "../services/payuService";
+import { PAYU_PENDING_ORDER, paymentMatchesProfile, readPendingPayment } from "../lib/payuCheckout";
 import { AdminPortal } from "../components/AdminPortal";
 
 const DEFAULT_PLANS = [
@@ -76,21 +77,18 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
   const [plansError, setPlansError] = useState("");
 
   // Payment banner status
-  const [paymentNotice, setPaymentNotice] = useState<{ type: 'success' | 'failed'; message: string } | null>(null);
+  const [paymentNotice, setPaymentNotice] = useState<{ type: 'success' | 'pending' | 'failed'; message: string } | null>(null);
   useEffect(() => {
     // 1. Inspect URL parameters for payment redirects
     const urlParams = new URLSearchParams(window.location.search);
     const status = urlParams.get('status');
-    if (status === 'success') {
-      // A redirect alone does not confirm payment. The live subscription listener supplies the plan.
-      window.history.replaceState({}, document.title, window.location.pathname);
-    } else if (status === 'pending') {
-      setPaymentNotice({ type: 'failed', message: 'Payment verification is pending. Contact support before trying to pay again.' });
+    if (status === 'success' || status === 'pending') {
+      setPaymentNotice({ type: 'pending', message: 'Checking payment verification. Please do not pay again until this order is confirmed.' });
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (status === 'failed' || status === 'error') {
       setPaymentNotice({
         type: 'failed',
-        message: 'Payment was not completed. Please try again or choose a different payment method.'
+        message: 'Payment was not confirmed. If you were charged, contact support before paying again.'
       });
       window.history.replaceState({}, document.title, window.location.pathname);
     }
@@ -99,19 +97,20 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
     let unsubscribeUserSnap: (() => void) | null = null;
 
     const unsubscribeAuth = auth.onAuthStateChanged((user) => {
-      if (!user) {
-        setProfile(null);
-        setHistory([]);
-        setLoading(false);
-        if (unsubscribeUserSnap) unsubscribeUserSnap();
-        return;
-      }
+      if (unsubscribeUserSnap) { unsubscribeUserSnap(); unsubscribeUserSnap = null; }
+      setProfile(null);
+      setHistory([]);
+      if (!user) { setLoading(false); return; }
 
       // Real-time listener for user profile & subscription stored in Firestore
       const userDocRef = doc(db, 'users', user.uid);
       unsubscribeUserSnap = onSnapshot(userDocRef, (snap) => {
-        if (snap.exists()) {
-          setProfile(snap.data());
+        if (auth.currentUser?.uid !== user.uid || !snap.exists()) return;
+        const data = snap.data();
+        setProfile(data);
+        if (paymentMatchesProfile(readPendingPayment(sessionStorage), user.uid, data)) {
+          setPaymentNotice({ type: 'success', message: 'Your payment has been confirmed and your plan is active.' });
+          try { sessionStorage.removeItem(PAYU_PENDING_ORDER); } catch {}
         }
       }, (err) => {
         console.error("User profile subscription snapshot error:", err);
@@ -126,7 +125,7 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
           });
           if (res.ok) {
             const data = await res.json();
-            if (data.history) {
+            if (data.history && auth.currentUser?.uid === user.uid) {
               setHistory(data.history);
             }
           }
@@ -234,7 +233,7 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
     return Math.floor(basePrice * (1 - (appliedCoupon.discountValue || 0) / 100));
   };
 
-  // Handle PayU order initiation via Railway backend
+  // Handle PayU order initiation through the authoritative same-origin API
   const handleSubscribe = async (planId: string, planName: string, basePrice: number) => {
     const currentUser = auth.currentUser;
     if (!currentUser) {
@@ -249,7 +248,7 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
       const finalPrice = getDiscountedPriceRaw(basePrice, planId);
       const selectedCycle = isYearly ? "Yearly" : "Monthly";
 
-      // 1. Call Railway backend to create order & generate PayU params (hash calculated server-side)
+      // 1. Request the server-signed checkout order.
       const payuParams = await createPayUOrder({
         amount: finalPrice,
         productinfo: `${planName} (${selectedCycle})`,
@@ -324,12 +323,12 @@ export function Billing({ embedded = false }: { embedded?: boolean }) {
       {/* Payment Redirect Notification Banner */}
       {paymentNotice && (
         <div className={`mb-8 p-4 rounded-xl border flex items-start gap-3 max-w-2xl mx-auto bg-white ${
-          paymentNotice.type === 'success' ? 'border-green-200 text-green-800' : 'border-red-200 text-red-800'
+          paymentNotice.type === 'success' ? 'border-green-200 text-green-800' : paymentNotice.type === 'pending' ? 'border-amber-200 text-amber-800' : 'border-red-200 text-red-800'
         }`}>
           {paymentNotice.type === 'success' ? (
             <CheckCircle2 className="w-5 h-5 text-green-600 shrink-0 mt-0.5" />
           ) : (
-            <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+            <AlertCircle className={`w-5 h-5 shrink-0 mt-0.5 ${paymentNotice.type === "pending" ? "text-amber-600" : "text-red-600"}`} />
           )}
           <div className="flex-1 text-[14px] font-medium">{paymentNotice.message}</div>
           <button 
