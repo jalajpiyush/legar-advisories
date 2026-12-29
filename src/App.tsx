@@ -378,16 +378,6 @@ export default function App() {
   },[currentUser?.uid]);
 
   React.useEffect(()=>{if(currentPage!=="desk"){setCompareMode(false);setDeskQuery("")}},[currentPage])
-  const [gate,gateState]=React.useState({uid:"",message:""})
-  React.useEffect(()=>{
-    if(!import.meta.env.PROD||!currentUser)return
-    const controller=new AbortController()
-    currentUser.getIdToken().then(token=>fetch("/api/session",{headers:{Authorization:"Bearer "+token},signal:controller.signal})).then(async res=>{
-      const allowed=res.ok&&(await res.json()).allowed===true
-      if(!controller.signal.aborted)gateState({uid:currentUser.uid,message:allowed?"":res.status===403?"This workspace is invite-only. Ask your administrator for access.":"Could not verify your access. Please sign in again."})
-    }).catch(()=>{if(!controller.signal.aborted)gateState({uid:currentUser.uid,message:"Connection unavailable. Please retry."})})
-    return ()=>controller.abort()
-  },[currentUser])
   if(currentPage==="landing")return <Landing onEnter={()=>setCurrentPage("dashboard")}/>
   const home=()=>location.assign("/")
   if(currentPage==="integrations")return <PublicFrame><Integrations back={home}/></PublicFrame>
@@ -398,7 +388,6 @@ export default function App() {
   if(currentPage==="not-found")return <PublicFrame><main className="grid min-h-[60dvh] place-items-center p-6 text-center"><section className="space-y-4"><h1 className="text-3xl font-serif">Page not found</h1><p className="text-sm opacity-70">This page does not exist on Legal Advisories.</p><button className="underline" onClick={home}>Go to homepage</button></section></main></PublicFrame>
 
   if(!currentUser)return <div role="status" className="grid h-dvh place-items-center">Opening workspace…</div>;
-  if(import.meta.env.PROD&&(gate.uid!==currentUser.uid||gate.message))return <main className="grid min-h-dvh place-items-center bg-neutral-950 text-stone-100 p-6"><section className="max-w-md space-y-5"><h1 className="text-2xl">Legal Advisories</h1><p role="status">{gate.uid!==currentUser.uid?"Checking access…":gate.message}</p><button className="underline mr-6" onClick={()=>location.reload()}>Retry</button><button onClick={()=>logout()}>Sign out</button></section></main>
   const scope=JSON.stringify([currentUser.uid,workspace,currentPage.split("-")[0]]);
   const currentTitle=currentPage==="dashboard"&&currentChatId?getHistoryItem(currentChatId)?.title:null;
   const find=(query:string)=>{setCompareMode(false);setDeskQuery(query);setCurrentPage("desk");if(window.innerWidth<768)setIsSidebarOpen(false)}
