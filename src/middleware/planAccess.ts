@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { AuthRequest } from './auth';
+import { adminDb } from '../lib/firebase-admin';
 import { safeGetDoc, safeSetDoc } from '../services/payuBackendService';
 
 export type PlanType = 'free' | 'individual' | 'lawyer';
@@ -108,97 +109,34 @@ export async function checkAndIncrementPlanUsage(
   plan: PlanType,
   type: 'chat' | 'doc'
 ): Promise<{ allowed: boolean; error?: string; remaining?: number }> {
-  if (!userId) {
-    return { allowed: true };
-  }
-
-  // LAWYER plan has unlimited usage
-  if (plan === 'lawyer') {
-    return { allowed: true, remaining: -1 };
-  }
-
-  const now = new Date();
-  const todayStr = now.toISOString().split('T')[0]; // YYYY-MM-DD
-  const monthStr = todayStr.substring(0, 7); // YYYY-MM
-
-  const userDocResult = await safeGetDoc('users', userId);
-  const userData = userDocResult.exists ? userDocResult.data : {};
-
-  let chatUsedToday = Number(userData.chatUsedToday) || 0;
-  let chatUsedMonth = Number(userData.chatUsedMonth) || 0;
-  let documentUsedToday = Number(userData.documentUsedToday) || 0;
-  let documentUsedMonth = Number(userData.documentUsedMonth) || 0;
-
-  const lastChatDate = userData.lastChatDate || '';
-  const lastChatMonth = userData.lastChatMonth || '';
-  const lastDocDate = userData.lastDocDate || '';
-  const lastDocMonth = userData.lastDocMonth || '';
-
-  // Daily reset check
-  if (lastChatDate !== todayStr) {
-    chatUsedToday = 0;
-  }
-  if (lastDocDate !== todayStr) {
-    documentUsedToday = 0;
-  }
-
-  // Monthly reset check
-  if (lastChatMonth !== monthStr) {
-    chatUsedMonth = 0;
-  }
-  if (lastDocMonth !== monthStr) {
-    documentUsedMonth = 0;
-  }
-
-  // Enforce Limits
-  if (plan === 'free') {
-    if (type === 'chat') {
-      const MAX_FREE_CHAT = 20;
-      if (chatUsedToday >= MAX_FREE_CHAT) {
-        return { allowed: false, error: "Daily limit reached" };
-      }
-      chatUsedToday += 1;
-      chatUsedMonth += 1;
-    } else {
-      const MAX_FREE_DOC = 3;
-      if (documentUsedToday >= MAX_FREE_DOC) {
-        return { allowed: false, error: "Daily limit reached" };
-      }
-      documentUsedToday += 1;
-      documentUsedMonth += 1;
-    }
-  } else if (plan === 'individual') {
-    if (type === 'chat') {
-      const MAX_INDIVIDUAL_CHAT = 500;
-      if (chatUsedMonth >= MAX_INDIVIDUAL_CHAT) {
-        return { allowed: false, error: "Monthly limit reached" };
-      }
-      chatUsedToday += 1;
-      chatUsedMonth += 1;
-    } else {
-      const MAX_INDIVIDUAL_DOC = 100;
-      if (documentUsedMonth >= MAX_INDIVIDUAL_DOC) {
-        return { allowed: false, error: "Monthly limit reached" };
-      }
-      documentUsedToday += 1;
-      documentUsedMonth += 1;
-    }
-  }
-
-  // Update usage in Firestore / memory store
-  await safeSetDoc('users', userId, {
-    chatUsedToday,
-    chatUsedMonth,
-    documentUsedToday,
-    documentUsedMonth,
-    lastChatDate: todayStr,
-    lastChatMonth: monthStr,
-    lastDocDate: todayStr,
-    lastDocMonth: monthStr,
-    updatedAt: Date.now(),
+  if (!userId) return { allowed: false, error: "Authentication required" };
+  // Admin transaction is the only production write path. Do not fall back to memory.
+  return adminDb.runTransaction(async tx => {
+    const ref = adminDb.collection("users").doc(userId);
+    const snap = await tx.get(ref);
+    const data = snap.data() || {};
+    if (data.blocked) return { allowed: false, error: "Account blocked" };
+    let effective = normalizePlanName(data.plan);
+    const expiry = typeof data.subscriptionExpiry === "number" ? data.subscriptionExpiry : Date.parse(data.subscriptionExpiry || "");
+    if (["expired", "cancelled", "canceled"].includes(String(data.subscriptionStatus || "").toLowerCase())
+        || Number.isFinite(expiry) && expiry < Date.now()) effective = "free";
+    // Never grant more than the middleware's independently evaluated plan.
+    if (getPlanRank(effective) > getPlanRank(plan)) effective = plan;
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    const month = today.slice(0, 7);
+    const dayKey = type === "chat" ? "chatUsedToday" : "documentUsedToday";
+    const monthKey = type === "chat" ? "chatUsedMonth" : "documentUsedMonth";
+    const dateKey = type === "chat" ? "lastChatDate" : "lastDocDate";
+    const periodKey = type === "chat" ? "lastChatMonth" : "lastDocMonth";
+    const dayUsed = data[dateKey] === today ? Math.max(0, Number(data[dayKey]) || 0) : 0;
+    const monthUsed = data[periodKey] === month ? Math.max(0, Number(data[monthKey]) || 0) : 0;
+    const limit = effective === "free" ? (type === "chat" ? 20 : 3) : effective === "individual" ? (type === "chat" ? 500 : 100) : -1;
+    const used = effective === "free" ? dayUsed : monthUsed;
+    if (limit >= 0 && used >= limit) return { allowed: false, error: "Usage limit reached" };
+    tx.set(ref, { [dayKey]: dayUsed + 1, [monthKey]: monthUsed + 1, [dateKey]: today,
+      [periodKey]: month, updatedAt: Date.now() }, { merge: true });
+    return { allowed: true, remaining: limit < 0 ? -1 : limit - used - 1 };
   });
-
-  return { allowed: true };
 }
 
 /**
@@ -213,7 +151,7 @@ export function requirePlan(
     try {
       const userId = req.user?.uid;
       if (!userId) {
-        if (requiredPlan === 'free' && !options?.featureName) {
+        if (requiredPlan === 'free' && !options?.featureName && !options?.usageType) {
           (req as any).userPlan = 'free';
           (req as any).subscriptionStatus = 'active';
           return next();
@@ -265,11 +203,7 @@ export function requirePlan(
       (req as any).subscriptionStatus = subscriptionStatus;
       next();
     } catch (error: any) {
-      console.warn("requirePlan middleware caught error, falling back gracefully:", error?.message);
-      // Ensure users are NEVER blocked from asking questions / chatting if plan validation fails unexpectedly
-      (req as any).userPlan = 'free';
-      (req as any).subscriptionStatus = 'active';
-      return next();
+      return res.status(503).json({ success: false, error: "Plan verification unavailable. Please retry." });
     }
   };
 }
