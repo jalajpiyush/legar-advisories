@@ -129,7 +129,7 @@ export function AuthModal({ isOpen, onClose }: AuthModalProps) {
             <>
               <div className="text-center mb-8">
                 <div className={`w-12 h-12 flex items-center justify-center mx-auto mb-4 ${isDelAlphaHost ? "" : "bg-black rounded"}`}>
-                  {isDelAlphaHost ? <img src="/delalpha-logo.svg?v=2" alt="Delalpha" className="w-full h-auto select-none dark:invert" /> : <span className="text-white font-serif text-[28px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>{siteSettings.site?.logoText?.trim() || 'L'}</span>}
+                  {isDelAlphaHost ? <img src="/delalpha-logo.svg?v=2" alt="Del Alpha" className="w-full h-auto select-none dark:invert" /> : <span className="text-white font-serif text-[28px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>{siteSettings.site?.logoText?.trim() || 'L'}</span>}
                 </div>
                 <h2 className="text-2xl font-serif font-medium text-gray-900 dark:text-neutral-100">
                   {view === 'login' ? 'Welcome back' : view === 'signup' ? 'Create an account' : 'Reset password'}

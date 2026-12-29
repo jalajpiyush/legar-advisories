@@ -92,7 +92,7 @@ export function courtHTML(
  header b{display:grid;place-items:center;background:#151515;color:white;width:26pt;height:26pt;border-radius:5pt;font: bold 20pt Georgia,serif}
  small{margin-left:auto;font:9pt Arial;letter-spacing:.25pt;color:#56534f}
  *{print-color-adjust:exact}
- </style></head><body>${court ? "" : `<header><b>${isDelAlphaHost ? '<img src="/delalpha-logo.svg?v=2" alt="Delalpha" style="width:20pt;height:auto">' : "L"}</b>${brandName}<small>REVIEW COPY</small></header>`}
+ </style></head><body>${court ? "" : `<header><b>${isDelAlphaHost ? '<img src="/delalpha-logo.svg?v=2" alt="Del Alpha" style="width:20pt;height:auto">' : "L"}</b>${brandName}<small>REVIEW COPY</small></header>`}
  ${!/^#\s/.test(content.trim()) && title.trim() ? "<h1>" + escape(title) + "</h1>" : ""}${body}</body></html>`;
 }
 export async function printDraft(
