@@ -23,6 +23,7 @@ interface Env {
   OPENAI_VOICE_MODEL?: string;
   OPENAI_TRANSCRIBE_MODEL?: string;
   FIREBASE_PROJECT_ID?: string;
+  REQUIRE_STAGING_FIREBASE?: string;
   RAZORPAY_KEY_ID?: string;
   RAZORPAY_KEY_SECRET?: string;
   RAZORPAY_WEBHOOK_SECRET?: string;
@@ -871,13 +872,15 @@ async function expectedPayuAmount(env: Env, token: string | null, planIdRaw: str
 }
 // Firebase service account se server-side Firestore token (rules bypass).
 // Sirf tab jab FIREBASE_SERVICE_ACCOUNT_JSON Cloudflare secret mein ho.
-let saTokenCache: { token: string; at: number } | null = null;
+let saTokenCache: { token: string; at: number; identity: string } | null = null;
 async function serviceAccountToken(env: Env): Promise<string | null> {
   if (!env.FIREBASE_SERVICE_ACCOUNT_JSON) return null;
-  if (saTokenCache && Date.now() - saTokenCache.at < 50 * 60_000) return saTokenCache.token;
   try {
     const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);
     if (!sa.client_email || !sa.private_key) return null;
+    if (env.REQUIRE_STAGING_FIREBASE === "true" && sa.project_id !== env.FIREBASE_PROJECT_ID) return null;
+    const identity = [env.FIREBASE_PROJECT_ID || "legal-advisories", sa.client_email, sa.private_key_id || ""].join(":");
+    if (saTokenCache?.identity === identity && Date.now() - saTokenCache.at < 50 * 60_000) return saTokenCache.token;
     const now = Math.floor(Date.now() / 1000);
     const b64url = (buf: ArrayBuffer | string) => {
       const bytes = typeof buf === "string" ? new TextEncoder().encode(buf) : new Uint8Array(buf);
@@ -901,7 +904,7 @@ async function serviceAccountToken(env: Env): Promise<string | null> {
     if (!r.ok) return null;
     const d: any = await r.json();
     if (!d.access_token) return null;
-    saTokenCache = { token: d.access_token, at: Date.now() };
+    saTokenCache = { token: d.access_token, at: Date.now(), identity };
     return d.access_token;
   } catch { return null; }
 }
@@ -978,6 +981,21 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
   const path = url.pathname.replace(/^\/api\/?/, "").replace(/\/$/, "");
   const B = (text: string) => brandText(text, url);
   const method = req.method.toUpperCase();
+  const firebaseProjectId = env.FIREBASE_PROJECT_ID || "legal-advisories";
+  const stagingRequired = env.REQUIRE_STAGING_FIREBASE === "true";
+  const stagingValid = !stagingRequired || (!!env.FIREBASE_PROJECT_ID && firebaseProjectId !== "legal-advisories");
+  // Health is public and never calls Firestore or model providers.
+  if (method === "GET" && path === "health") {
+    let trustedUsageConfigured = false;
+    try {
+      const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON || "{}");
+      trustedUsageConfigured = !!sa.client_email && !!sa.private_key && (!stagingRequired || sa.project_id === firebaseProjectId);
+    } catch { /* invalid configuration */ }
+    return json({ status: stagingValid ? "ok" : "configuration-required", backend: "cloudflare-pages",
+      firebaseProjectId, stagingRequired, stagingValid, capabilities: { documentBrowserExtraction: true,
+        scanAnalysis: !!env.OPENAI_API_KEY, deskPersistence: false, serverPdf: false, trustedUsageConfigured } }, stagingValid ? 200 : 503);
+  }
+  if (!stagingValid) return err("Preview requires an explicitly configured non-production Firebase project.", 503);
   const { user, token } = await authUser(req, env);
   const body: any = method === "GET" || method === "DELETE"
     ? {}
@@ -1103,7 +1121,6 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
 
   try {
     // ----- health / models / suggestions -----
-    if (method === "GET" && path === "health") return json({ status: "ok", backend: "cloudflare-pages", capabilities: { documentBrowserExtraction: true, scanAnalysis: !!env.OPENAI_API_KEY, deskPersistence: false, serverPdf: false, trustedUsageConfigured: !!env.FIREBASE_SERVICE_ACCOUNT_JSON } });
 
     // ----- v1.0.0 zip frontend compatibility (Cloudflare backend) -----
     // Zip ka server.ts invite-only + SQLite desk par hai jo Workers par nahi
