@@ -19,8 +19,22 @@ export async function onRequest(context: {
     return Response.redirect(url.toString(), 301);
   }
   const response = await context.next();
-  if (url.hostname !== "delalpha.com") return response;
   const type = response.headers.get("content-type") || "";
+  // A hashed asset from an older deploy no longer exists after a new
+  // deploy, and Pages answers it with the SPA fallback HTML (200,
+  // text/html, cacheable). Browsers refuse that as CSS/JS (nosniff) and
+  // may cache the poisoned response, leaving the page unstyled. Answer
+  // missing assets with a plain no-store 404 instead, on every host.
+  if (url.pathname.startsWith("/assets/") && type.includes("text/html")) {
+    return new Response("Not found", {
+      status: 404,
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+      },
+    });
+  }
+  if (url.hostname !== "delalpha.com") return response;
   if (!type.includes("text/html")) return response;
   const html = await response.text();
   const branded = html
