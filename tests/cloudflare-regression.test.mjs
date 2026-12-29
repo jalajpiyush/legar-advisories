@@ -148,4 +148,11 @@ test("preview guard confirms separate project and rejects mismatched service-acc
   assert.equal((await health.json()).capabilities.trustedUsageConfigured,false);
   assert.equal((await call("research",{query:"test",applicableLaw:law},"alice",mismatched)).status,503);
 });
+test("guarded preview cannot create a live payment order",async()=>{
+  const staging={...env,REQUIRE_STAGING_FIREBASE:"true",PAYU_BASE_URL:"https://secure.payu.in"};
+  assert.equal((await call("payu/create-order",{planId:"plan_individual_monthly"},"alice",staging)).status,503);
+  const result=await call("payu/create-order",{planId:"plan_individual_monthly"},"alice",{...staging,PAYU_BASE_URL:"https://test.payu.in"});
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).action,"https://test.payu.in/_payment");
+});
 test.after(()=>{globalThis.fetch=orig});
