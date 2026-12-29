@@ -9,7 +9,7 @@
     "start": "NODE_ENV=production node dist/server.cjs",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:security": "node --experimental-vm-modules --test tests/cloudflare-regression.test.mjs tests/cloud-sync-regression.test.mjs tests/firebase-preview-config.test.mjs"
+    "test:security": "node --experimental-vm-modules --test tests/cloudflare-regression.test.mjs tests/cloud-sync-regression.test.mjs tests/firebase-preview-config.test.mjs tests/payu-checkout.test.mjs"
   },
   "dependencies": {
     "@azure/msal-browser": "^4.30.0",
