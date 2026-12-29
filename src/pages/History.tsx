@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Search, Clock, MessageSquare, Wand2, FileText, Filter, ChevronDown, ChevronUp, Trash2, ArrowUpRight, X, AlertTriangle } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { ExportMenu } from '../components/ExportMenu';
+import { isDelAlphaHost } from '../lib/brand';
 import { getHistory, HistoryItem, deleteHistoryItem, renameHistoryItem } from '../lib/history';
 import { auth } from '../lib/auth';
 import { motion, AnimatePresence } from "framer-motion";
@@ -245,7 +246,7 @@ export function History({ onResume }: HistoryProps) {
                                               {auth.currentUser?.displayName ? auth.currentUser.displayName.substring(0, 1).toUpperCase() : auth.currentUser?.email ? auth.currentUser.email.substring(0, 1).toUpperCase() : "U"}
                                             </span>
                                           )
-                                        ) : <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
+                                        ) : isDelAlphaHost ? <img src="/delalpha-logo-white.svg" alt="Del Alpha" className="w-[72%] h-auto select-none" /> : <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
                                       </div>
                                       <div className={`p-4 rounded-2xl min-w-0 break-words ${msg.role === "user" ? "bg-gray-100 dark:bg-neutral-800 text-gray-900 dark:text-neutral-100" : "bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800/80 shadow-sm text-gray-800 dark:text-neutral-200"}`}>
                                         <div className="text-[15px] prose prose-gray max-w-none break-words prose-p:leading-relaxed dark:prose-invert">

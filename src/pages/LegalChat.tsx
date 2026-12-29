@@ -3,6 +3,7 @@ import { Send, Bot, User, Shield, RefreshCw } from "lucide-react";
 import { motion } from "framer-motion";
 import ReactMarkdown from "react-markdown";
 import { auth } from "../lib/auth";
+import { isDelAlphaHost } from '../lib/brand';
 import { PdfDocumentCard } from "../components/PdfDocumentCard";
 
 interface PdfData {
@@ -191,7 +192,7 @@ export function LegalChat() {
                         {auth.currentUser?.displayName ? auth.currentUser.displayName.substring(0, 1).toUpperCase() : auth.currentUser?.email ? auth.currentUser.email.substring(0, 1).toUpperCase() : "U"}
                       </span>
                     )
-                  ) : <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
+                  ) : isDelAlphaHost ? <img src="/delalpha-logo-white.svg" alt="Del Alpha" className="w-[72%] h-auto select-none" /> : <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
                 </div>
                 <div 
                   className={`p-4 rounded-2xl ${msg.role === "user" ? "bg-indigo-600 text-white" : "bg-gray-800 text-gray-200 border border-gray-700/50"}`}>
@@ -211,7 +212,7 @@ export function LegalChat() {
             <div className="flex justify-start">
               <div className="flex max-w-[80%] flex-row">
                 <div className="w-8 h-8 flex items-center justify-center shrink-0 bg-black rounded-full mr-3">
-                  <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>
+                  {isDelAlphaHost ? <img src="/delalpha-logo-white.svg" alt="Del Alpha" className="w-[72%] h-auto select-none" /> : <span className="text-white font-serif text-[18px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
                 </div>
                 <div className="p-4 rounded-2xl bg-gray-800 text-gray-200 border border-gray-700/50">
                   <div className="flex space-x-2">

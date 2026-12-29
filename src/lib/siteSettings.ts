@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { brandName, isDelAlphaHost } from './brand';
 
 // Admin-controlled site settings (Admin Portal -> GET /api/site-settings).
 // Defaults mirror the backend defaults exactly: every feature on, popup /
@@ -86,7 +87,7 @@ export const defaultSiteSettings: SiteSettings = {
     legalExtra: { terms: '', privacy: '', disclaimer: '' },
   },
   site: {
-    name: 'Legal Advisories',
+    name: brandName,
     logoText: 'L',
     defaultTheme: 'system',
     signupEnabled: true,
@@ -116,7 +117,7 @@ function mergeSettings(saved: any): SiteSettings {
       faq: Array.isArray(content.faq) ? content.faq : [],
       testimonials: Array.isArray(content.testimonials) ? content.testimonials : [],
     },
-    site: { ...d.site, ...(saved.site || {}) },
+    site: { ...d.site, ...(saved.site || {}), ...(isDelAlphaHost ? { name: brandName } : {}) },
   };
 }
 

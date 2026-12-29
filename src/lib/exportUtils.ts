@@ -1,5 +1,6 @@
 import { Table,TableCell,TableRow,WidthType,Document, Paragraph, TextRun, HeadingLevel, Packer, AlignmentType, BorderStyle } from 'docx';
 import { marked } from 'marked';
+import { brandName } from './brand';
 
 // Helper to save Blob
 export const saveFile = (blob: Blob, filename: string) => {
@@ -20,14 +21,14 @@ export const exportToText = (title: string, markdownContent: string) => {
   plainText = plainText.replace(/\*(.*?)\*/g, '$1');
   plainText = plainText.replace(/#(.*?)\n/g, '$1\n');
   
-  const content = `${title}\n\nDate: ${new Date().toLocaleDateString()}\n\n${plainText}\n\n--------------------------------\nLegal Advisories\nLegal drafting`;
+  const content = `${title}\n\nDate: ${new Date().toLocaleDateString()}\n\n${plainText}\n\n--------------------------------\n${brandName}\nLegal drafting`;
   
   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
   saveFile(blob, `${title.replace(/\s+/g, '_')}.txt`);
 };
 
 export const exportToMarkdown = (title: string, markdownContent: string) => {
-  const content = `# ${title}\n\n*Date: ${new Date().toLocaleDateString()}*\n\n${markdownContent}\n\n---\n*Legal Advisories - Legal drafting*`;
+  const content = `# ${title}\n\n*Date: ${new Date().toLocaleDateString()}*\n\n${markdownContent}\n\n---\n*${brandName} - Legal drafting*`;
   
   const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
   saveFile(blob, `${title.replace(/\s+/g, '_')}.md`);
@@ -118,7 +119,7 @@ export const buildWord = async (title: string, markdownContent: string) => {
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      children: [new TextRun({ text: "Legal Advisories", bold: true })]
+      children: [new TextRun({ text: brandName, bold: true })]
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,

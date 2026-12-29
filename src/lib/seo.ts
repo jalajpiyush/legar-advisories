@@ -1,4 +1,5 @@
-// Dynamic SEO helper for Legal Advisories SPA
+// Dynamic SEO helper; title/description/canonical follow the domain brand.
+import { brandText } from "./brand";
 export interface PageSEO {
   title: string;
   description: string;
@@ -256,7 +257,8 @@ export const PAGE_SEO_MAP: Record<string, PageSEO> = {
 export function updatePageSEO(pageKey: string) {
   if (typeof document === "undefined") return;
 
-  const seo = PAGE_SEO_MAP[pageKey] || PAGE_SEO_MAP["landing"];
+  const raw = PAGE_SEO_MAP[pageKey] || PAGE_SEO_MAP["landing"];
+  const seo = { title: brandText(raw.title), description: brandText(raw.description), canonical: brandText(raw.canonical) };
 
   // 1. Update Title
   document.title = seo.title;

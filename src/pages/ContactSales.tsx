@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { db } from '../lib/auth';
 import { collection, addDoc } from 'firebase/firestore';
 import { countries } from '../lib/applicableLaw';
+import { isDelAlphaHost } from '../lib/brand';
 
 interface ContactSalesProps {
   onBack: () => void;
@@ -67,7 +68,7 @@ export function ContactSales({ onBack }: ContactSalesProps) {
         <div className="w-full flex justify-between items-center px-6 md:px-12 py-6 absolute top-0 left-0 right-0 z-20">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 bg-black rounded flex items-center justify-center">
-              <span className="text-white font-serif text-[20px] font-bold">L</span>
+              {isDelAlphaHost ? <img src="/delalpha-logo-white.svg" alt="Del Alpha" className="w-[72%] h-auto select-none" /> : <span className="text-white font-serif text-[20px] font-bold">L</span>}
             </div>
             <div className="font-serif text-xl md:text-2xl font-medium tracking-tight text-black dark:text-white">Legal Advisories</div>
           </div>
@@ -103,7 +104,7 @@ export function ContactSales({ onBack }: ContactSalesProps) {
       <div className="w-full flex justify-between items-center px-6 md:px-12 py-6 absolute top-0 left-0 right-0 z-20">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 bg-black rounded flex items-center justify-center">
-            <span className="text-white font-serif text-[20px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>
+            {isDelAlphaHost ? <img src="/delalpha-logo-white.svg" alt="Del Alpha" className="w-[72%] h-auto select-none" /> : <span className="text-white font-serif text-[20px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>L</span>}
           </div>
           <div className="font-serif text-xl md:text-2xl font-medium tracking-tight text-black dark:text-white">Legal Advisories</div>
         </div>

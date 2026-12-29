@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useSiteSettings } from '../lib/siteSettings';
+import { isDelAlphaHost } from '../lib/brand';
 import { X, Mail, Lock, ArrowRight, Chrome, Eye, EyeOff } from 'lucide-react';
 import { 
   auth,
@@ -128,7 +129,7 @@ export function AuthModal({ isOpen, onClose }: AuthModalProps) {
             <>
               <div className="text-center mb-8">
                 <div className="w-12 h-12 bg-black rounded flex items-center justify-center mx-auto mb-4">
-                  <span className="text-white font-serif text-[28px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>{siteSettings.site?.logoText?.trim() || 'L'}</span>
+                  {isDelAlphaHost ? <img src="/delalpha-logo-white.svg" alt="Del Alpha" className="w-[72%] h-auto select-none" /> : <span className="text-white font-serif text-[28px] font-bold leading-none select-none" style={{ fontFamily: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' }}>{siteSettings.site?.logoText?.trim() || 'L'}</span>}
                 </div>
                 <h2 className="text-2xl font-serif font-medium text-gray-900 dark:text-neutral-100">
                   {view === 'login' ? 'Welcome back' : view === 'signup' ? 'Create an account' : 'Reset password'}

@@ -7,6 +7,7 @@ import {
   TextRun,
   type ParagraphChild,
 } from "docx";
+import { brandName } from "./brand";
 export function redlineWord(
   parts: ReadonlyArray<{ value: string; added?: boolean; removed?: boolean }>,
   rejected: number[],
@@ -21,7 +22,7 @@ export function redlineWord(
       const options = {
         text,
         break: j ? 1 : 0,
-        author: "Legal Advisories",
+        author: brandName,
         date,
         id: ++id,
       };
