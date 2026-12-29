@@ -8,9 +8,7 @@
 //   FIREBASE_PROJECT_ID                       (optional, default legal-advisories)
 //   RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET
 //   PAYU_MERCHANT_KEY, PAYU_MERCHANT_SALT, PAYU_BASE_URL
-//   FIREBASE_SERVICE_ACCOUNT_JSON (optional; PayU callback se plan activate
-//     karne ke liye server-side Firestore write. Na ho to activation login ke
-//     baad /api/payu/activate se hota hai, jo sakht rules par ruk sakta hai.)
+//   FIREBASE_SERVICE_ACCOUNT_JSON (required for trusted AI usage and PayU writes)
 //   RESEND_API_KEY, DEMO_EMAIL_TO, DEMO_EMAIL_FROM   (demo-request email)
 //   DEMO_WEBHOOK_URL                          (optional demo-request webhook)
 //   ADMIN_EMAILS                              (comma-separated admin emails; defaults below)
@@ -25,6 +23,7 @@ interface Env {
   OPENAI_VOICE_MODEL?: string;
   OPENAI_TRANSCRIBE_MODEL?: string;
   FIREBASE_PROJECT_ID?: string;
+  REQUIRE_STAGING_FIREBASE?: string;
   RAZORPAY_KEY_ID?: string;
   RAZORPAY_KEY_SECRET?: string;
   RAZORPAY_WEBHOOK_SECRET?: string;
@@ -70,10 +69,10 @@ async function verifyFirebaseToken(token: string, projectId: string): Promise<an
     const header = JSON.parse(new TextDecoder().decode(b64urlToBytes(h)));
     const payload = JSON.parse(new TextDecoder().decode(b64urlToBytes(p)));
     const now = Math.floor(Date.now() / 1000);
-    if (payload.exp < now || payload.iat > now + 300) return null;
+    if (header.alg !== "RS256" || !Number.isFinite(payload.exp) || !Number.isFinite(payload.iat) || payload.exp <= now || payload.iat > now + 300) return null;
     if (payload.aud !== projectId) return null;
     if (payload.iss !== `https://securetoken.google.com/${projectId}`) return null;
-    if (!payload.sub) return null;
+    if (typeof payload.sub !== "string" || !payload.sub || payload.sub.length > 128 || /[\/\s]/.test(payload.sub)) return null;
     if (!jwksCache || Date.now() - jwksCache.at > 3600_000) {
       const r = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
       if (!r.ok) return null;
@@ -139,6 +138,55 @@ async function fsGet(env: Env, token: string, path: string): Promise<any | null>
   if (!r.ok) return null;
   const d: any = await r.json();
   return d.fields ? fsDecode(d.fields) : null;
+}
+
+type VersionedDoc = { data: any; updateTime: string | null };
+async function fsVersion(env: Env, token: string, path: string): Promise<VersionedDoc> {
+  const r = await fetch(`${fsBase(env)}/${path}`, { headers: { authorization: `Bearer ${token}` } });
+  if (r.status === 404) return { data: {}, updateTime: null };
+  if (!r.ok) throw new Error("Firestore read failed");
+  const d: any = await r.json();
+  if (!d.updateTime) throw new Error("Missing Firestore revision");
+  return { data: fsDecode(d.fields), updateTime: d.updateTime };
+}
+function fsWrite(env: Env, path: string, data: any, version: VersionedDoc) {
+  return {
+    update: { name: fsBase(env).split("/v1/")[1] + "/" + path,
+      fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, fsValue(v)])) },
+    updateMask: { fieldPaths: Object.keys(data) },
+    currentDocument: version.updateTime ? { updateTime: version.updateTime } : { exists: false },
+  };
+}
+// Atomic commit: every write succeeds or none does. Stale reads are retried by the caller.
+async function fsCommit(env: Env, token: string, writes: any[]): Promise<boolean> {
+  const r = await fetch(fsBase(env) + ":commit", {
+    method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ writes }),
+  });
+  if (r.ok) return true;
+  const d: any = await r.json().catch(() => ({}));
+  if (["ABORTED", "FAILED_PRECONDITION", "ALREADY_EXISTS", "NOT_FOUND"].includes(d.error?.status) || r.status === 409 || r.status === 412) return false;
+  throw new Error("Firestore commit failed");
+}
+async function revisionOf(value: string) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2, "0")).join("");
+}
+
+async function saveCloudField(env: Env, token: string, path: string, field: string, value: string, expected: unknown, stamp: string, empty = ""): Promise<Response> {
+  if (typeof expected !== "string" || !/^[0-9a-f]{64}$/.test(expected))
+    return err("Read the latest cloud revision before saving.", 428);
+  try {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const doc = await fsVersion(env, token, path);
+      const old = typeof doc.data[field] === "string" ? doc.data[field] : empty;
+      if (await revisionOf(old) !== expected)
+        return err("Cloud data changed on another device. Local changes were not uploaded.", 409);
+      if (await fsCommit(env, token, [fsWrite(env, path, { [field]: value, [stamp]: new Date().toISOString() }, doc)]))
+        return json({ success: true, revision: await revisionOf(value) });
+    }
+    return err("Cloud data changed concurrently. Please retry.", 409);
+  } catch { return err("Cloud save unavailable. Local changes were not uploaded.", 503); }
 }
 
 async function fsList(env: Env, token: string, path: string): Promise<any[]> {
@@ -349,10 +397,10 @@ function usageOf(userDoc: any) {
   const today = istToday(); const month = today.substring(0, 7);
   return {
     today, month,
-    chatUsedToday: userDoc?.lastChatDate === today ? Number(userDoc.chatUsedToday) || 0 : 0,
-    chatUsedMonth: userDoc?.lastChatMonth === month ? Number(userDoc.chatUsedMonth) || 0 : 0,
-    documentUsedToday: userDoc?.lastDocDate === today ? Number(userDoc.documentUsedToday) || 0 : 0,
-    documentUsedMonth: userDoc?.lastDocMonth === month ? Number(userDoc.documentUsedMonth) || 0 : 0,
+    chatUsedToday: userDoc?.lastChatDate === today ? Math.max(0, Number(userDoc.chatUsedToday) || 0) : 0,
+    chatUsedMonth: userDoc?.lastChatMonth === month ? Math.max(0, Number(userDoc.chatUsedMonth) || 0) : 0,
+    documentUsedToday: userDoc?.lastDocDate === today ? Math.max(0, Number(userDoc.documentUsedToday) || 0) : 0,
+    documentUsedMonth: userDoc?.lastDocMonth === month ? Math.max(0, Number(userDoc.documentUsedMonth) || 0) : 0,
   };
 }
 
@@ -498,11 +546,18 @@ async function officialResearch(env: Env, law: ApplicableLaw, messages: Msg[], i
         for (const part of item.content || []) {
           if (!text && typeof part.text === "string") text = part.text;
           for (const a of part.annotations || []) {
-            if (a.type === "url_citation" && a.url) sources.push({ title: a.title || a.url, url: a.url, officialSource: true });
+            if (a.type !== "url_citation" || typeof a.url !== "string") continue;
+            try {
+              const u = new URL(a.url);
+              if (u.protocol !== "https:" || u.username || u.password) continue;
+              if (!sources.some(x => x.url === u.href))
+                sources.push({ title: a.title || u.hostname, url: u.href, officialSource: false,
+                  passage: "Provider-linked citation; independently review the source and applicability." });
+            } catch { /* invalid citation */ }
           }
         }
       }
-      if (text.trim()) return { content: text.trim(), sources, model };
+      if (text.trim() && sources.length) return { content: text.trim() + "\n\nReview the linked authorities before relying on this answer; source links are not independent legal verification.", sources, model };
     } catch { /* try next model */ }
   }
   return null;
@@ -762,6 +817,9 @@ async function sha512Hex(message: string): Promise<string> {
 // ignore hota hai. Plan/uid/cycle udf1-udf5 mein jate hain taaki callback
 // hash unhe bhi bandhe — callback par login nahi hota, hash hi suraksha hai.
 function payuNotConfigured(env: Env): Response | null {
+  // A guarded preview must never direct a user to a live checkout.
+  if (env.REQUIRE_STAGING_FIREBASE === "true" && (env.PAYU_BASE_URL || "").replace(/\/$/, "") !== "https://test.payu.in")
+    return err("Preview checkout requires the PayU test gateway.", 503);
   if (!env.PAYU_MERCHANT_KEY || !env.PAYU_MERCHANT_SALT) {
     return json({ success: false, paymentSetupIncomplete: true,
       error: "Payment setup adhura hai: PAYU_MERCHANT_KEY aur PAYU_MERCHANT_SALT dono Cloudflare mein lagne chahiye. Setup poora hone tak checkout nahi khulega." }, 501);
@@ -817,13 +875,15 @@ async function expectedPayuAmount(env: Env, token: string | null, planIdRaw: str
 }
 // Firebase service account se server-side Firestore token (rules bypass).
 // Sirf tab jab FIREBASE_SERVICE_ACCOUNT_JSON Cloudflare secret mein ho.
-let saTokenCache: { token: string; at: number } | null = null;
+let saTokenCache: { token: string; at: number; identity: string } | null = null;
 async function serviceAccountToken(env: Env): Promise<string | null> {
   if (!env.FIREBASE_SERVICE_ACCOUNT_JSON) return null;
-  if (saTokenCache && Date.now() - saTokenCache.at < 50 * 60_000) return saTokenCache.token;
   try {
     const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);
     if (!sa.client_email || !sa.private_key) return null;
+    if (env.REQUIRE_STAGING_FIREBASE === "true" && sa.project_id !== env.FIREBASE_PROJECT_ID) return null;
+    const identity = [env.FIREBASE_PROJECT_ID || "legal-advisories", sa.client_email, sa.private_key_id || ""].join(":");
+    if (saTokenCache?.identity === identity && Date.now() - saTokenCache.at < 50 * 60_000) return saTokenCache.token;
     const now = Math.floor(Date.now() / 1000);
     const b64url = (buf: ArrayBuffer | string) => {
       const bytes = typeof buf === "string" ? new TextEncoder().encode(buf) : new Uint8Array(buf);
@@ -847,7 +907,7 @@ async function serviceAccountToken(env: Env): Promise<string | null> {
     if (!r.ok) return null;
     const d: any = await r.json();
     if (!d.access_token) return null;
-    saTokenCache = { token: d.access_token, at: Date.now() };
+    saTokenCache = { token: d.access_token, at: Date.now(), identity };
     return d.access_token;
   } catch { return null; }
 }
@@ -856,43 +916,55 @@ function addCycle(fromMs: number, cycle: string): string {
   if (cycle === "yearly") d.setFullYear(d.getFullYear() + 1); else d.setMonth(d.getMonth() + 1);
   return d.toISOString();
 }
-// Hash-verified success par plan activate karo. writeToken service-account
-// token ho to callback se seedha; warna login ke baad user ke apne token se.
+// Activation is bound to a trusted order and written atomically with a durable payment record.
 async function activatePayuPlan(env: Env, writeToken: string, f: Record<string, string>) {
-  const uid = f.udf1, planKey = f.udf2, cycle = f.udf3 === "yearly" ? "yearly" : "monthly";
-  const planId = f.udf4, txnid = f.txnid;
-  if (!uid || !planKey || !planId || !txnid) return { ok: false, error: "Payment jaankari adhuri hai." };
-  const exp: any = await expectedPayuAmount(env, writeToken, `${planId}_${cycle}`, f.udf5 || "");
-  if (exp.error) return { ok: false, error: exp.error };
-  if (Math.abs(Number(f.amount) - exp.amount) > 0.01)
-    return { ok: false, error: "Payment amount plan se match nahi karta; plan activate nahi kiya gaya." };
-  const userDoc = (await fsGet(env, writeToken, `users/${uid}`).catch(() => null)) || {};
-  let processed: string[] = [];
-  try { processed = JSON.parse(userDoc.payuProcessedTxns || "[]"); } catch { processed = []; }
-  if (processed.includes(txnid)) return { ok: true, already: true, plan: planKey };
-  const curExpiry = userDoc.subscriptionExpiry ? new Date(userDoc.subscriptionExpiry).getTime() : 0;
-  const samePlan = normalizePlanKey(userDoc.plan) === planKey && curExpiry > Date.now()
-    && String(userDoc.subscriptionStatus || "").toLowerCase() === "active";
-  const expiry = addCycle(samePlan ? curExpiry : Date.now(), cycle);
-  const ok = await fsPatch(env, writeToken, `users/${uid}`, {
-    plan: exp.doc.heading || planKey, planId, planKey,
-    subscriptionStatus: "active", subscription_status: "active",
-    subscriptionExpiry: expiry, subscription_expiry: expiry,
-    billingCycle: cycle, lastPaymentTxnId: txnid, lastPaymentAmount: exp.amount,
-    lastPaymentAt: new Date().toISOString(), paymentGateway: "PayU",
-    payuProcessedTxns: JSON.stringify([...processed.slice(-19), txnid]),
-    payuPending: "",
-  }).catch(() => false);
-  if (!ok) return { ok: false, error: "Plan save nahi ho paya. Firestore rules ya service account check karein." };
-  // Payment record (admin Payments mein dikhe); na bane to activation nahi rokta.
-  await fsSet(env, writeToken, `payments/${txnid}`, {
-    uid, email: f.email || "", planId, plan: exp.doc.heading || planKey, cycle,
-    amount: exp.amount, currency: "INR", gateway: "PayU", status: "success",
-    txnid, mihpayid: f.mihpayid || "", couponCode: f.udf5 || "",
-    createdAt: new Date().toISOString(),
-  }).catch(() => false);
-  return { ok: true, plan: planKey, expiry };
+  const uid = f.udf1, txnid = f.txnid;
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid) || !/^[A-Za-z0-9_-]{1,80}$/.test(txnid))
+    return { ok: false, error: "Invalid payment identifiers." };
+  const userPath = `users/${uid}`, orderPath = `payu_orders/${txnid}`, paymentPath = `payments/${txnid}`;
+  try {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const [order, payment, user] = await Promise.all([
+        fsVersion(env, writeToken, orderPath), fsVersion(env, writeToken, paymentPath),
+        fsVersion(env, writeToken, userPath)
+      ]);
+      const o = order.data;
+      if (!order.updateTime || o.uid !== uid || o.planKey !== f.udf2 || o.cycle !== f.udf3 ||
+          o.planId !== f.udf4 || o.couponCode !== (f.udf5 || "") ||
+          o.currency !== "INR" || !Number.isFinite(Number(f.amount)) ||
+          Math.round(Number(f.amount) * 100) !== Math.round(Number(o.amount) * 100))
+        return { ok: false, error: "Payment does not match a trusted checkout order." };
+      if (payment.updateTime) {
+        if (payment.data.uid === uid && payment.data.status === "success" && o.status === "activated")
+          return { ok: true, already: true, plan: o.planKey, expiry: payment.data.expiry };
+        return { ok: false, error: "Payment record requires reconciliation." };
+      }
+      if (o.status !== "pending" || !user.updateTime)
+        return { ok: false, error: "Payment order requires reconciliation." };
+      const u = user.data;
+      const curExpiry = u.subscriptionExpiry ? new Date(u.subscriptionExpiry).getTime() : 0;
+      const samePlan = normalizePlanKey(u.plan) === o.planKey && curExpiry > Date.now()
+        && String(u.subscriptionStatus || "").toLowerCase() === "active";
+      const expiry = addCycle(samePlan ? curExpiry : Date.now(), o.cycle);
+      const now = new Date().toISOString();
+      const planPatch = {
+        plan: o.heading || o.planKey, planId: o.planId, planKey: o.planKey,
+        subscriptionStatus: "active", subscription_status: "active",
+        subscriptionExpiry: expiry, subscription_expiry: expiry, billingCycle: o.cycle,
+        lastPaymentTxnId: txnid, lastPaymentAmount: o.amount, lastPaymentAt: now, paymentGateway: "PayU",
+      };
+      if (await fsCommit(env, writeToken, [
+        fsWrite(env, userPath, planPatch, user),
+        fsWrite(env, orderPath, { status: "activated", activatedAt: now }, order),
+        fsWrite(env, paymentPath, { uid, planId: o.planId, plan: o.heading || o.planKey,
+          cycle: o.cycle, amount: o.amount, currency: "INR", gateway: "PayU", status: "success",
+          txnid, mihpayid: f.mihpayid || "", couponCode: o.couponCode, createdAt: now, expiry }, payment),
+      ])) return { ok: true, plan: o.planKey, expiry };
+    }
+  } catch { /* no activation on storage failure */ }
+  return { ok: false, error: "Payment activation unavailable. Contact support for reconciliation." };
 }
+
 function payuFields(get: (k: string) => string): Record<string, string> {
   const keys = ["status", "txnid", "amount", "productinfo", "firstname", "email",
     "udf1", "udf2", "udf3", "udf4", "udf5", "hash", "key", "mihpayid", "additionalCharges"];
@@ -912,6 +984,21 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
   const path = url.pathname.replace(/^\/api\/?/, "").replace(/\/$/, "");
   const B = (text: string) => brandText(text, url);
   const method = req.method.toUpperCase();
+  const firebaseProjectId = env.FIREBASE_PROJECT_ID || "legal-advisories";
+  const stagingRequired = env.REQUIRE_STAGING_FIREBASE === "true";
+  const stagingValid = !stagingRequired || (!!env.FIREBASE_PROJECT_ID && firebaseProjectId !== "legal-advisories");
+  // Health is public and never calls Firestore or model providers.
+  if (method === "GET" && path === "health") {
+    let trustedUsageConfigured = false;
+    try {
+      const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON || "{}");
+      trustedUsageConfigured = !!sa.client_email && !!sa.private_key && (!stagingRequired || sa.project_id === firebaseProjectId);
+    } catch { /* invalid configuration */ }
+    return json({ status: stagingValid ? "ok" : "configuration-required", backend: "cloudflare-pages",
+      firebaseProjectId, stagingRequired, stagingValid, capabilities: { documentBrowserExtraction: true,
+        scanAnalysis: !!env.OPENAI_API_KEY, deskPersistence: false, serverPdf: false, trustedUsageConfigured } }, stagingValid ? 200 : 503);
+  }
+  if (!stagingValid) return err("Preview requires an explicitly configured non-production Firebase project.", 503);
   const { user, token } = await authUser(req, env);
   const body: any = method === "GET" || method === "DELETE"
     ? {}
@@ -947,15 +1034,29 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
   // Usage is reserved BEFORE the AI call (awaited) so parallel requests
   // cannot slip past, and rolled back if the AI call then fails.
   const CHAT_AI_PATHS = new Set(["chat", "research", "draft-document", "extract-fields",
-    "legal-docs/ask", "legal-docs/draft", "compliances/ai", "contracts/generate", "contracts/smart-feature"]);
+    "legal-docs/ask", "legal-docs/draft", "compliances/ai", "contracts/generate", "contracts/smart-feature", "transcribe", "tts"]);
   const isAiUse = method === "POST" && (CHAT_AI_PATHS.has(path) || (path === "legal-docs/upload" || path === "legal-docs/draft"));
   let userDoc: any = null;
-  let usageReservation: { patch: any; rollback: any } | null = null;
+  let usageReservation: { token: string; isDoc: boolean; today: string; month: string } | null = null;
   const rollbackUsage = async () => {
-    if (usageReservation && user && token) {
-      const r = usageReservation; usageReservation = null;
-      await fsPatch(env, token, `users/${user.uid}`, r.rollback).catch(() => false);
-    }
+    const reservation = usageReservation; usageReservation = null;
+    if (!reservation || !user) return;
+    const { token: trusted, isDoc, today, month } = reservation;
+    const userPath = `users/${user.uid}`;
+    try {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const v = await fsVersion(env, trusted, userPath);
+        if (!v.updateTime) return;
+        const d = v.data, patch: any = {};
+        const dateKey = isDoc ? "lastDocDate" : "lastChatDate";
+        const monthKey = isDoc ? "lastDocMonth" : "lastChatMonth";
+        const dayKey = isDoc ? "documentUsedToday" : "chatUsedToday";
+        const countKey = isDoc ? "documentUsedMonth" : "chatUsedMonth";
+        if (d[dateKey] === today) patch[dayKey] = Math.max(0, (Number(d[dayKey]) || 0) - 1);
+        if (d[monthKey] === month) patch[countKey] = Math.max(0, (Number(d[countKey]) || 0) - 1);
+        if (!Object.keys(patch).length || await fsCommit(env, trusted, [fsWrite(env, userPath, patch, v)])) return;
+      }
+    } catch { /* retain reservation if storage is unavailable; never overwrite another request */ }
   };
   if (isAiUse) {
     if (!user || !token) {
@@ -975,6 +1076,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
         ? !(Array.isArray(body.messages) && body.messages.some((m: any) => typeof m?.content === "string" && m.content.trim()))
           && !String(body.prompt || body.message || "").trim()
           && !(Array.isArray(body.files) && body.files.length)
+      : path === "tts" ? !String(body.text || "").trim()
       : path === "research" ? !String(body.query || "").trim()
       : path === "draft-document" ? !hasContent(body.schema) && !hasContent(body.formData)
       : path === "extract-fields" ? !String(body.prompt || "").trim()
@@ -987,45 +1089,41 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       return json({ success: false, error: "Pehle apna sawal / details likhein, phir bhejein." }, 400);
     }
     if (!isAdmin) {
-      userDoc = (await fsGet(env, token, `users/${user.uid}`).catch(() => null)) || {};
-      if (userDoc.blocked) return json({ success: false, error: "Aapka account band kar diya gaya hai. Support se sampark karein." }, 403);
-      const plan = await resolvePlan(env, token, userDoc, settings);
-      const usage = usageOf(userDoc);
-      const isDoc = (path === "legal-docs/upload" || path === "legal-docs/draft");
-      const daily = plan.key === "free";
-      const limit = isDoc ? plan.docLimit : plan.chatLimit;
-      const used = isDoc
-        ? (daily ? usage.documentUsedToday : usage.documentUsedMonth)
-        : (daily ? usage.chatUsedToday : usage.chatUsedMonth);
-      if (limit >= 0 && used >= limit) {
-        return json({ success: false, limitReached: true, plan: plan.key, limit, used,
-          error: isDoc
-            ? `Aapke ${plan.key} plan ki document limit (${limit}${daily ? "/din" : "/mahina"}) poori ho gayi hai. ${daily ? "Kal phir aaiye" : "Agla mahina shuru hone par phir milegi"} ya plan upgrade karein.`
-            : `Aapke ${plan.key} plan ki chat limit (${limit}${daily ? "/din" : "/mahina"}) poori ho gayi hai. ${daily ? "Kal phir aaiye" : "Agla mahina shuru hone par phir milegi"} ya plan upgrade karein.` }, 429);
-      }
-      const nowIso = new Date().toISOString();
-      const patch: any = isDoc
-        ? { documentUsedToday: usage.documentUsedToday + 1, lastDocDate: usage.today,
-            documentUsedMonth: usage.documentUsedMonth + 1, lastDocMonth: usage.month, lastActiveAt: nowIso }
-        : { chatUsedToday: usage.chatUsedToday + 1, lastChatDate: usage.today,
-            chatUsedMonth: usage.chatUsedMonth + 1, lastChatMonth: usage.month, lastActiveAt: nowIso };
-      const rollback: any = isDoc
-        ? { documentUsedToday: usage.documentUsedToday, lastDocDate: usage.today,
-            documentUsedMonth: usage.documentUsedMonth, lastDocMonth: usage.month }
-        : { chatUsedToday: usage.chatUsedToday, lastChatDate: usage.today,
-            chatUsedMonth: usage.chatUsedMonth, lastChatMonth: usage.month };
-      const reserved = await fsPatch(env, token, `users/${user.uid}`, patch).catch(() => false);
-      if (!reserved && limit >= 0) {
-        return json({ success: false,
-          error: "Aapka usage save nahi ho paya, isliye chat roki gayi hai taaki limit galat na ho. Thodi der mein phir try karein." }, 503);
-      }
-      if (reserved) usageReservation = { patch, rollback };
+      const trusted = await serviceAccountToken(env);
+      if (!trusted) return err("AI usage service is not configured. Contact support.", 503);
+      const userPath = `users/${user.uid}`;
+      const isDoc = path === "legal-docs/upload" || path === "legal-docs/draft";
+      try {
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const v = await fsVersion(env, trusted, userPath);
+          userDoc = v.data;
+          if (userDoc.blocked) return err("Your account is blocked. Contact support.", 403);
+          const plan = await resolvePlan(env, trusted, userDoc, settings);
+          const usage = usageOf(userDoc);
+          const daily = plan.key === "free";
+          const limit = isDoc ? plan.docLimit : plan.chatLimit;
+          const used = isDoc ? (daily ? usage.documentUsedToday : usage.documentUsedMonth)
+            : (daily ? usage.chatUsedToday : usage.chatUsedMonth);
+          if (!Number.isFinite(limit) || limit < -1) return err("Invalid plan limits. Contact support.", 503);
+          if (limit >= 0 && used >= limit) return json({ success: false, limitReached: true,
+            plan: plan.key, limit, used, error: `Your ${isDoc ? "document" : "chat"} limit has been reached.` }, 429);
+          const patch = isDoc
+            ? { documentUsedToday: usage.documentUsedToday + 1, lastDocDate: usage.today,
+                documentUsedMonth: usage.documentUsedMonth + 1, lastDocMonth: usage.month, lastActiveAt: new Date().toISOString() }
+            : { chatUsedToday: usage.chatUsedToday + 1, lastChatDate: usage.today,
+                chatUsedMonth: usage.chatUsedMonth + 1, lastChatMonth: usage.month, lastActiveAt: new Date().toISOString() };
+          if (await fsCommit(env, trusted, [fsWrite(env, userPath, patch, v)])) {
+            usageReservation = { token: trusted, isDoc, today: usage.today, month: usage.month };
+            break;
+          }
+        }
+      } catch { return err("Usage service unavailable. Please retry.", 503); }
+      if (!usageReservation) return err("Usage changed concurrently. Please retry.", 503);
     }
   }
 
   try {
     // ----- health / models / suggestions -----
-    if (method === "GET" && path === "health") return json({ status: "ok" });
 
     // ----- v1.0.0 zip frontend compatibility (Cloudflare backend) -----
     // Zip ka server.ts invite-only + SQLite desk par hai jo Workers par nahi
@@ -1054,13 +1152,6 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
         return json({ credits: Math.max(0, daily - used), earned: 0, daily,
           limit: 0, mode: "live", style: "default", paused: !!doc.blocked });
       }
-      if (body.action === "reward") return json({ ok: true, bonus: 0 });
-      if (body.action === "matterNotes") return json({ entries: [] });
-      if (body.action === "list") return json({ clients: [], workspaces: [] });
-      if (body.action === "inbox") return json({ items: [] });
-      if (body.action === "jobs") return json({ history: [], jobs: [] });
-      if (body.action === "myUsage") return json({ days: [] });
-      if (body.action === "members") return json({ members: [] });
       return json({ error: "Ye workspace feature live backend par abhi uplabdh nahi hai." }, 501);
     }
     // ----- Legal updates: asal public-source feed (Google News RSS) -----
@@ -1268,8 +1359,9 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
       if (useWeb) {
         if (!env.OPENAI_API_KEY) { await rollbackUsage(); return err("Official legal web research requires a configured OpenAI API key. No unverified legal answer was generated.", 503); }
         const result = await officialResearch(env, law, messages.slice(-12), system);
-        if (result) return json({ message: { content: result.content, sources: result.sources, model: result.model, role, roleName: "Official-source research · review citations", officialSourceLinked: result.sources.length > 0 } });
-        // Research fail ho to neeche aam jawab, par desh wala context system mein hai hi.
+        if (result) return json({ message: { content: result.content, sources: result.sources, model: result.model, role, roleName: "Web research · review citations", officialSourceLinked: false } });
+        await rollbackUsage();
+        return err("Research did not return usable citations. No unverified fallback answer was generated.", 503);
       }
       // Voice mode: live test mein aam chat jawab 26 second le raha tha, voice
       // mein itni der chup-chaap lagta hai. Voice ke liye chhota system
@@ -1300,11 +1392,11 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
     // transcription se text banta hai. Login zaroori, key server par hi rehti hai.
     if (method === "POST" && path === "transcribe") {
       if (!user || !token) return err("Login karke voice assistant use karein.", 401);
-      if (!env.OPENAI_API_KEY) return err("Voice service abhi configured nahi hai.", 503);
+      if (!env.OPENAI_API_KEY) { await rollbackUsage(); return err("Voice service abhi configured nahi hai.", 503); }
       const form = await req.formData().catch(() => null);
       const file = form?.get("file") as File | null;
-      if (!file || !file.size) return err("Recording nahi mili. Phir boliye.", 400);
-      if (file.size > 10 * 1024 * 1024) return err("Recording bahut badi hai.", 413);
+      if (!file || !file.size) { await rollbackUsage(); return err("Recording nahi mili. Phir boliye.", 400); }
+      if (file.size > 10 * 1024 * 1024) { await rollbackUsage(); return err("Recording bahut badi hai.", 413); }
       const models = [...new Set([env.OPENAI_TRANSCRIBE_MODEL || "gpt-4o-mini-transcribe", "whisper-1"])];
       let lastStatus = 0;
       for (const model of models) {
@@ -1328,6 +1420,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
           console.error("[TRANSCRIBE] fetch failed", model, e);
         }
       }
+      await rollbackUsage();
       return err(`Awaaz samajhne mein dikkat aa gayi (server ${lastStatus || "network"}). Phir boliye.`, 503);
     }
 
@@ -1336,8 +1429,8 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
     if (method === "POST" && path === "tts") {
       if (!user || !token) return err("Login karke voice assistant use karein.", 401);
       const text = String(body.text || "").replace(/\s+/g, " ").trim().slice(0, 1500);
-      if (!text) return err("Bolne ke liye text chahiye.", 400);
-      if (!env.OPENAI_API_KEY) return err("Voice service abhi configured nahi hai.", 503);
+      if (!text) { await rollbackUsage(); return err("Bolne ke liye text chahiye.", 400); }
+      if (!env.OPENAI_API_KEY) { await rollbackUsage(); return err("Voice service abhi configured nahi hai.", 503); }
       const models = [...new Set([env.OPENAI_TTS_MODEL || "gpt-4o-mini-tts", "tts-1"])];
       for (const model of models) {
         try {
@@ -1365,6 +1458,7 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
           console.error("[TTS] fetch failed", model, e);
         }
       }
+      await rollbackUsage();
       return err("Awaaz banane mein dikkat aa gayi. Jawab screen par padh sakte hain.", 503);
     }
 
@@ -1373,16 +1467,18 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
     // frontend par), isliye Workers par bhaari library nahi chahiye.
     // Purana FormData raasta bhi rakha hai (txt/md ke liye).
     if (method === "POST" && path === "legal-docs/upload") {
-      let name = String(body.name || "document");
+      let name = String(body.name || "document").slice(0, 250);
+      let lawInput = body.applicableLaw;
       let text = typeof body.text === "string" ? body.text : "";
-      let images: string[] = Array.isArray(body.images)
-        ? body.images.filter((x: any) => typeof x === "string" && x.startsWith("data:image/")).slice(0, 4)
-        : [];
+      if (body.images !== undefined && (!Array.isArray(body.images) || body.images.length > 4 || body.images.some((x: any) => typeof x !== "string"))) { await rollbackUsage(); return err("Provide at most four document images.", 400); }
+      let images: string[] = body.images || [];
       if (!text && !images.length) {
         const form = await req.clone().formData().catch(() => null);
         const file = form?.get("file") as File | null;
         if (!file) { await rollbackUsage(); return err("No file uploaded", 400); }
         name = file.name;
+        try { if (form?.get("applicableLaw")) lawInput = JSON.parse(String(form.get("applicableLaw"))); }
+        catch { await rollbackUsage(); return err("Invalid applicable law selection.", 400); }
         const maxMB = Number(settings.site?.maxUploadMB ?? 10);
         if (maxMB > 0 && file.size > maxMB * 1024 * 1024)
           { await rollbackUsage(); return err(`File bahut badi hai. Zyada se zyada ${maxMB} MB ki file upload karein.`, 413); }
@@ -1394,20 +1490,25 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
         text = t;
       }
       if (!text.trim() && !images.length) { await rollbackUsage(); return err("Document mein padhne layak text nahi mila. Saaf scan/photo ya text wali PDF bhejein.", 400); }
+      const law = parseApplicableLaw(lawInput);
+      if (!law) { await rollbackUsage(); return err("Invalid applicable law selection.", 400); }
+      if (images.some(x => !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(x)) || images.join("").length > 14_000_000) { await rollbackUsage(); return err("Invalid or oversized document images.", 413); }
       if (aiMissing(env)) { await rollbackUsage(); return err(AI_MISSING_MSG, 500); }
       const system =
-        B(JSON_SYSTEM) + " Analyse this legal document like a senior advocate reading a client's papers. Output strictly JSON with keys: 'summary' (string: what the document actually says, in simple words, in the language of the user request; English if unclear), 'key_points' (array of strings: the main points), 'parties_dates_amounts' (array of strings: parties, dates, amounts and deadlines present in the document), 'risks' (array of strings: clauses risky for the client and their effect), 'important_clauses' (array of strings), 'explanations' (array of {term, explanation}: difficult legal terms in simple words), 'improvements' (array of strings: what should change and what to do before signing), 'extracted_text' (string: text read from a photo/scan, otherwise empty).";
+        B(JSON_SYSTEM) + "\n" + documentPolicy(law, true) + " Analyse this legal document like a senior advocate reading a client's papers. Output strictly JSON with keys: 'summary' (string: what the document actually says, in simple words, in the language of the user request; English if unclear), 'key_points' (array of strings: the main points), 'parties_dates_amounts' (array of strings: parties, dates, amounts and deadlines present in the document), 'risks' (array of strings: clauses risky for the client and their effect), 'important_clauses' (array of strings), 'explanations' (array of {term, explanation}: difficult legal terms in simple words), 'improvements' (array of strings: what should change and what to do before signing), 'extracted_text' (string: text read from a photo/scan, otherwise empty).";
       const prompt = `Analyze this legal document (${name}):\n\n${text.slice(0, 40000)}`;
-      const out = images.length && !text.trim()
+      const out = images.length
         ? await callOpenAIVision(env, "Ye photo/scan ek legal document hai. Use dhyaan se padho aur analyse karo. " + prompt, images, system, true)
         : await callAI(env, [{ role: "user", content: prompt }], system, true, await aiOptsFromSettings(env, token));
       if (!out) { await rollbackUsage(); return err("Document analysis nahi ho paya. Service uplabdh nahi hai, thodi der mein dobara try karein.", 503); }
-      const a = parseJsonLoose(out.text);
-      const excerpt = (text.trim() || String(a.extracted_text || "")).slice(0, 60000);
+      const a = parseJsonLoose(out.text) || {};
+      const sourceText = [text.trim(), images.length ? String(a.extracted_text || "").trim() : ""].filter(Boolean).join("\n\n");
+      const excerpt = sourceText.slice(0, 40000);
+      if (typeof a.summary !== "string" || !a.summary.trim() || !excerpt) { await rollbackUsage(); return err("No readable analysis was returned. Try a clearer file.", 502); }
       return json({
         document_id: Date.now(),
         name,
-        summary: a.summary || "Summary generated.",
+        summary: a.summary,
         key_points: a.key_points || [],
         parties_dates_amounts: a.parties_dates_amounts || [],
         risks: a.risks || [],
@@ -1415,15 +1516,17 @@ async function handleRequest(ctx: Ctx): Promise<Response> {
         explanations: a.explanations || [],
         improvements: a.improvements || [],
         excerpt,
-        truncated: text.length > 60000 || Boolean(body.truncated),
+        truncated: sourceText.length > 40000 || Boolean(body.truncated),
       });
     }
 
     if (method === "POST" && path === "legal-docs/ask") {
       if (aiMissing(env)) { await rollbackUsage(); return err(AI_MISSING_MSG, 500); }
       const docText = String(body.documentText || body.excerpt || "");
-      const prompt = `Client ne ek kagaz diya hai aur usi par sawal puchha hai. Vakil ki tarah kagaz padh kar seedha jawab do, khatre aur fayde dono batao. Jo baat kagaz mein na ho woh saaf kaho ki kagaz mein nahi hai.\n\n${docText ? `Document:\n${docText.slice(0, 30000)}\n\n` : ""}Question: ${body.question}`;
-      const law = parseApplicableLaw(body.applicableLaw) || { country: "IN", region: "" };
+      if (!docText.trim()) { await rollbackUsage(); return err("Document excerpt is required.", 400); }
+      const prompt = `Client ne ek kagaz diya hai aur usi par sawal puchha hai. Vakil ki tarah kagaz padh kar seedha jawab do, khatre aur fayde dono batao. Jo baat kagaz mein na ho woh saaf kaho ki kagaz mein nahi hai.\n\n${docText ? `Document:\n${docText.slice(0, 40000)}\n\n` : ""}Question: ${body.question}`;
+      const law = parseApplicableLaw(body.applicableLaw);
+      if (!law) { await rollbackUsage(); return err("Invalid applicable law selection.", 400); }
       const out = await callAI(env, [{ role: "user", content: prompt }], B(DOCUMENT_SYSTEM) + "\n\n" + documentPolicy(law, true), false, await aiOptsFromSettings(env, token));
       if (!out) { await rollbackUsage(); return err("Failed to process question", 503); }
       return json({ answer: out.text });
@@ -1487,9 +1590,8 @@ User instruction: ${body.prompt || ""}`;
 User Query: "${body.query}"`;
       const researched = await officialResearch(env, law, [{ role: "user", content: prompt }], B(RESEARCH_SYSTEM));
       if (researched) return json({ result: researched.content, sources: researched.sources });
-      const out = await callAI(env, [{ role: "user", content: prompt }], B(RESEARCH_SYSTEM) + "\n\n" + lawContext(law), false, await aiOptsFromSettings(env, token));
-      if (!out) { await rollbackUsage(); return err("Failed to perform legal research.", 503); }
-      return json({ result: out.text });
+      await rollbackUsage();
+      return err("Research did not return usable citations. No unverified fallback answer was generated.", 503);
     }
 
     if (method === "POST" && (path === "compliances/ai" || path === "contracts/generate" || path === "contracts/smart-feature")) {
@@ -1599,47 +1701,44 @@ User Query: "${body.query}"`;
     // (workspace ke hisaab se alag field), taaki logout/login ya doosre
     // device par wahi chats wapas milen. Browser localStorage sirf cache hai.
     if (path === "user/chat-history" && (method === "GET" || method === "PUT" || method === "POST")) {
-      if (!user || !token) return json({ success: false, error: "Unauthorized" }, 401);
-      const wsRaw = String((method === "GET" ? url.searchParams.get("workspace") : body.workspace) || "default-workspace");
-      const field = "chatHistory_" + wsRaw.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 60);
+      if (!user || !token) return err("Unauthorized", 401);
+      const workspace = String((method === "GET" ? url.searchParams.get("workspace") : body.workspace) || "default-workspace");
+      if (!/^[a-zA-Z0-9_-]{1,60}$/.test(workspace)) return err("Invalid workspace.", 400);
+      const field = "chatHistory_" + workspace;
+      const userPath = `users/${user.uid}`;
       if (method === "GET") {
-        const data = (await fsGet(env, token, `users/${user.uid}`).catch(() => null)) || {};
-        let items: any[] = [];
-        try { items = JSON.parse(String(data[field] || "[]")); } catch { items = []; }
-        return json({ success: true, items: Array.isArray(items) ? items : [] });
+        try {
+          const { data } = await fsVersion(env, token, userPath);
+          const raw = typeof data[field] === "string" ? data[field] : "[]";
+          const items = JSON.parse(raw);
+          if (!Array.isArray(items)) return err("Stored history is invalid.", 503);
+          return json({ success: true, items, revision: await revisionOf(raw) });
+        } catch { return err("Cloud history unavailable.", 503); }
       }
-      if (!Array.isArray(body.items)) return err("items array chahiye; purani chat history nahi mitayi gayi.", 400);
-      let items = body.items.slice(0, 100);
-      let encoded = JSON.stringify(items);
-      while (encoded.length > 700_000 && items.length > 1) {
-        items = items.slice(0, Math.floor(items.length / 2));
-        encoded = JSON.stringify(items);
-      }
-      const ok = await fsPatch(env, token, `users/${user.uid}`, {
-        [field]: encoded, chatHistoryUpdatedAt: new Date().toISOString(),
-      }).catch(() => false);
-      return ok ? json({ success: true, saved: items.length })
-        : err("Chat history save nahi ho payi. Firestore rules check karein.", 503);
+      if (!Array.isArray(body.items)) return err("Items array required.", 400);
+      const encoded = JSON.stringify(body.items);
+      if (body.items.length > 100 || new TextEncoder().encode(encoded).length > 700_000)
+        return err("History exceeds cloud storage limit; existing history was not overwritten.", 413);
+      return saveCloudField(env, token, userPath, field, encoded, body.revision, "chatHistoryUpdatedAt", "[]");
     }
 
-    // ----- user app-data: deadlines/research/workflows/files/settings account mein save -----
+    // User app data: revision checks prevent silently overwriting another device.
     if (path === "user/app-data" && (method === "GET" || method === "PUT" || method === "POST")) {
-      if (!user || !token) return json({ success: false, error: "Unauthorized" }, 401);
-      const keyRaw = String((method === "GET" ? url.searchParams.get("key") : body.key) || "");
-      const key = keyRaw.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 60);
-      if (!key) return err("key chahiye", 400);
+      if (!user || !token) return err("Unauthorized", 401);
+      const key = String((method === "GET" ? url.searchParams.get("key") : body.key) || "");
+      if (!/^[a-zA-Z0-9_-]{1,60}$/.test(key)) return err("Invalid data key.", 400);
       const field = "appData_" + key;
+      const userPath = `users/${user.uid}`;
       if (method === "GET") {
-        const data = (await fsGet(env, token, `users/${user.uid}`).catch(() => null)) || {};
-        return json({ success: true, value: typeof data[field] === "string" ? data[field] : "" });
+        try {
+          const { data } = await fsVersion(env, token, userPath);
+          const value = typeof data[field] === "string" ? data[field] : "";
+          return json({ success: true, value, revision: await revisionOf(value) });
+        } catch { return err("Cloud data unavailable.", 503); }
       }
-      if (typeof body.value !== "string") return err("value string chahiye; purana data nahi mitaya gaya.", 400);
-      const value = body.value;
-      if (value.length > 700_000) return err("Data bahut bada hai, account mein save nahi ho paya.", 413);
-      const ok = await fsPatch(env, token, `users/${user.uid}`, {
-        [field]: value, appDataUpdatedAt: new Date().toISOString(),
-      }).catch(() => false);
-      return ok ? json({ success: true }) : err("Save nahi ho paya. Firestore rules check karein.", 503);
+      if (typeof body.value !== "string") return err("Value string required.", 400);
+      if (new TextEncoder().encode(body.value).length > 700_000) return err("Data exceeds cloud storage limit.", 413);
+      return saveCloudField(env, token, userPath, field, body.value, body.revision, "appDataUpdatedAt");
     }
 
     // ----- user profile / plan / dashboard (Firestore REST) -----
@@ -2189,10 +2288,12 @@ User Query: "${body.query}"`;
       const notReady = payuNotConfigured(env);
       if (notReady) return notReady;
       // Amount client se bilkul nahi: planId se server plans collection padhta hai.
-      const exp: any = await expectedPayuAmount(env, token,
+      const trusted = await serviceAccountToken(env);
+      if (!trusted) return err("Secure checkout is not configured.", 503);
+      const exp: any = await expectedPayuAmount(env, trusted,
         body.planId || body.plan_id || body.plan || "", body.couponCode || body.coupon || "");
       if (exp.error) return err(exp.error, 400);
-      const txnid = `LA${Date.now()}${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+      const txnid = `LA${crypto.randomUUID().replace(/-/g, "").slice(0, 22)}`;
       const amount = Number(exp.amount).toFixed(2);
       const productinfo = `${exp.doc.heading || exp.key} (${exp.cycle === "yearly" ? "Yearly" : "Monthly"})`;
       const firstname = String(body.firstname || user?.name || "Customer").slice(0, 60);
@@ -2202,11 +2303,14 @@ User Query: "${body.query}"`;
       const hash = await sha512Hex(
         `${env.PAYU_MERCHANT_KEY}|${txnid}|${amount}|${productinfo}|${firstname}|${email}|${udf1}|${udf2}|${udf3}|${udf4}|${udf5}||||||${env.PAYU_MERCHANT_SALT}`,
       );
-      // Pending record user doc par, taaki callback/activate match kar sake.
-      await fsPatch(env, token, `users/${user.uid}`, {
-        payuPending: JSON.stringify({ txnid, planId: exp.baseId, planKey: exp.key,
-          cycle: exp.cycle, amount: exp.amount, couponCode: udf5, at: new Date().toISOString() }),
-      }).catch(() => false);
+      // Store exact checkout terms before sending the signed form to the browser.
+      const orderPath = `payu_orders/${txnid}`;
+      if (!await fsCommit(env, trusted, [fsWrite(env, orderPath, {
+        uid: user.uid, planId: exp.baseId, planKey: exp.key, cycle: exp.cycle,
+        heading: exp.doc.heading || exp.key, amount: Number(amount), currency: "INR",
+        couponCode: udf5, status: "pending", createdAt: new Date().toISOString(),
+      }, { data: {}, updateTime: null })]).catch(() => false))
+        return err("Checkout order could not be saved. No payment was initiated.", 503);
       return json({
         success: true,
         action: `${(env.PAYU_BASE_URL || "https://secure.payu.in").replace(/\/$/, "")}/_payment`,
@@ -2231,17 +2335,11 @@ User Query: "${body.query}"`;
         const sa = await serviceAccountToken(env);
         if (sa) activated = (await activatePayuPlan(env, sa, f)).ok;
       }
-      if (path.endsWith("webhook")) return json({ success: verified, verified, status: f.status, activated });
+      if (path.endsWith("webhook")) return json({ success: verified && (!success || activated), verified, status: f.status, activated }, !verified ? 400 : success && !activated ? 503 : 200);
       if (!success) return Response.redirect(`${url.origin}/pricing?status=failed`, 302);
       if (activated) return Response.redirect(`${url.origin}/pricing?status=success`, 302);
-      // Service account na ho to hash-proof Billing page tak le jao; login ke
-      // baad wahi /api/payu/activate bulakar plan activate karega.
-      const proof = new URLSearchParams({ status: "success", payu: "1",
-        txnid: f.txnid, amount: f.amount, productinfo: f.productinfo,
-        firstname: f.firstname, email: f.email, udf1: f.udf1, udf2: f.udf2,
-        udf3: f.udf3, udf4: f.udf4, udf5: f.udf5, hash: f.hash, key: f.key,
-        mihpayid: f.mihpayid, ...(f.additionalCharges ? { additionalCharges: f.additionalCharges } : {}) });
-      return Response.redirect(`${url.origin}/pricing?${proof.toString()}`, 302);
+      // Never put signed payment proofs or customer data into a redirect URL.
+      return Response.redirect(`${url.origin}/pricing?status=pending`, 302);
     }
 
     // Login ke baad deferred activation (service account na hone par).
@@ -2254,7 +2352,8 @@ User Query: "${body.query}"`;
         return err("Payment verify nahi ho paya; plan activate nahi kiya gaya.", 400);
       if (f.udf1 !== user.uid)
         return err("Ye payment is account ka nahi hai; plan activate nahi kiya gaya.", 403);
-      const writeToken = (await serviceAccountToken(env)) || token;
+      const writeToken = await serviceAccountToken(env);
+      if (!writeToken) return err("Secure payment activation is unavailable.", 503);
       const result: any = await activatePayuPlan(env, writeToken, f);
       return result.ok
         ? json({ success: true, activated: true, already: !!result.already, plan: result.plan, expiry: result.expiry || null })
@@ -2271,7 +2370,8 @@ User Query: "${body.query}"`;
 
     return err(`No such API route: ${method} /api/${path}`, 404);
   } catch (e: any) {
-    return err(e?.message || "Internal server error", 500);
+    await rollbackUsage();
+    return err("The service could not complete this request.", 500);
   }
 }
 

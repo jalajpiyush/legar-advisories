@@ -1,35 +1,76 @@
 // Account cloud save: user ka data Firestore mein (backend /api/user/app-data)
 // save hota hai taaki logout/login ya doosre device par wapas mile.
 // localStorage/IndexedDB sirf tez cache hai; design/UI waisa hi hai.
-async function authHeader(): Promise<Record<string, string> | null> {
-  try {
-    const { auth } = await import('./auth');
-    if (!auth.currentUser) return null;
-    const token = await auth.currentUser.getIdToken();
-    return { Authorization: `Bearer ${token}` };
-  } catch { return null; }
-}
+import { auth } from './auth';
 
-// Cross-user leak guard: local cache kis uid ka hai, ye yaad rakho. Login par
-// uid badla ho to purane user ka local data na merge hoga, na naye account
-// mein push hoga — cloud se overwrite hoga (cloud khaali ho to khaali).
-const OWNER_KEY = 'legal_advisories_cloud_owner_uid';
-async function currentUid(): Promise<string | null> {
+function currentUid(): string | null { return auth.currentUser?.uid || null; }
+async function authHeader(uid: string): Promise<Record<string, string> | null> {
   try {
-    const { auth } = await import('./auth');
-    return auth.currentUser?.uid || null;
+    const user = auth.currentUser;
+    if (!user || user.uid !== uid) return null;
+    const token = await user.getIdToken();
+    return currentUid() === uid ? { Authorization: `Bearer ${token}` } : null;
   } catch { return null; }
 }
-async function ownerChanged(): Promise<boolean> {
-  const uid = await currentUid();
-  if (!uid) return false;
+const OWNER_KEY = 'legal_advisories_cloud_owner_uid';
+function ownerChanged(uid = currentUid()): boolean {
   const owner = localStorage.getItem(OWNER_KEY);
-  return !!owner && owner !== uid;
+  return !!uid && !!owner && owner !== uid;
 }
-// Login par settings+workspaces dono pull hone ke BAAD App ye bulata hai.
-export async function claimCloudOwnership() {
-  const uid = await currentUid();
-  if (uid) localStorage.setItem(OWNER_KEY, uid);
+export async function claimCloudOwnership(uid = currentUid()) {
+  if (uid && currentUid() === uid) localStorage.setItem(OWNER_KEY, uid);
+}
+const revisions = new Map<string, string>();
+const revisionKey = (uid: string, path: string, key: string) => JSON.stringify([uid, path, key]);
+function warnSync(path: string, key: string, status: number) {
+  console.warn("Cloud save did not complete; local data retained.", status);
+  window.dispatchEvent(new CustomEvent("cloud-sync-conflict", { detail: { path, key, status } }));
+}
+async function readCloud(uid: string, path: string, parameter: string, key: string) {
+  const headers = await authHeader(uid);
+  if (!headers) return null;
+  try {
+    const res = await fetch(`/api/user/${path}?${parameter}=${encodeURIComponent(key)}`, { headers });
+    if (!res.ok || currentUid() !== uid) return null;
+    const data = await res.json();
+    if (currentUid() !== uid || typeof data.revision !== "string") return null;
+    revisions.set(revisionKey(uid, path, key), data.revision);
+    return data;
+  } catch { return null; }
+}
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+function queueSave(uid: string, path: string, parameter: string, key: string, value: any) {
+  const id = revisionKey(uid, path, key);
+  const old = timers.get(id);
+  if (old) clearTimeout(old);
+  timers.set(id, setTimeout(async () => {
+    timers.delete(id);
+    if (currentUid() !== uid || ownerChanged(uid)) return;
+    const headers = await authHeader(uid);
+    if (!headers) return;
+    let revision = revisions.get(id);
+    if (!revision) {
+      const data = await readCloud(uid, path, parameter, key);
+      // Do not overwrite an existing remote record when no baseline was read.
+      if (!data || (path === "app-data" ? data.value !== "" : !Array.isArray(data.items) || data.items.length)) {
+        revisions.delete(id);
+        if (currentUid() === uid) warnSync(path, key, 409);
+        return;
+      }
+      revision = data.revision;
+    }
+    if (currentUid() !== uid || ownerChanged(uid)) return;
+    try {
+      const res = await fetch(`/api/user/${path}`, {
+        method: "PUT", headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({ [parameter]: key, ...value, revision }),
+      });
+      if (currentUid() !== uid) return;
+      if (!res.ok) { warnSync(path, key, res.status); return; }
+      const result = await res.json();
+      if (currentUid() === uid && typeof result.revision === "string") revisions.set(id, result.revision);
+    } catch { if (currentUid() === uid) warnSync(path, key, 503); }
+  }, 800));
 }
 
 export function cloudKeyFromScope(scope: string): string {
@@ -39,33 +80,13 @@ export function cloudKeyFromScope(scope: string): string {
   } catch { return 'app-default'; }
 }
 
-export async function pullCloud(key: string): Promise<string | null> {
-  const headers = await authHeader();
-  if (!headers) return null;
-  try {
-    const res = await fetch(`/api/user/app-data?key=${encodeURIComponent(key)}`, { headers });
-    if (!res.ok) return null;
-    const data = await res.json().catch(() => ({}));
-    return typeof data.value === 'string' && data.value ? data.value : null;
-  } catch { return null; }
+export async function pullCloud(key: string, uid = currentUid()): Promise<string | null> {
+  if (!uid) return null;
+  const data = await readCloud(uid, "app-data", "key", key);
+  return typeof data?.value === "string" ? data.value : null;
 }
-
-const timers = new Map<string, ReturnType<typeof setTimeout>>();
-export function pushCloud(key: string, value: string) {
-  const old = timers.get(key);
-  if (old) clearTimeout(old);
-  timers.set(key, setTimeout(async () => {
-    if (await ownerChanged()) return; // purane user ka data naye account mein nahi
-    const headers = await authHeader();
-    if (!headers) return;
-    try {
-      await fetch('/api/user/app-data', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...headers },
-        body: JSON.stringify({ key, value }),
-      });
-    } catch { /* cache local mein hai, agle save par phir try hoga */ }
-  }, 800));
+export function pushCloud(key: string, value: string, uid = currentUid()) {
+  if (uid && currentUid() === uid && !ownerChanged(uid)) queueSave(uid, "app-data", "key", key, { value });
 }
 
 // List wale data ke liye: server + local dono jod do (id se), kuch ghume nahi.
@@ -100,14 +121,17 @@ export function pushSettingsToCloud() {
 }
 
 export async function pullSettingsFromCloud() {
-  const changed = await ownerChanged();
-  const raw = await pullCloud('settings');
+  const uid = currentUid();
+  if (!uid) return;
+  const changed = ownerChanged(uid);
+  const raw = await pullCloud('settings', uid);
+  if (currentUid() !== uid) return;
   if (changed) {
     // Dusra user: purani chamber/settings saaf karke sirf cloud wala rakho.
     for (const k of SETTINGS_KEYS) localStorage.removeItem(k);
   }
   if (!raw) {
-    if (!changed) pushSettingsToCloud();
+    if (raw === "" && !changed) pushSettingsToCloud();
     return;
   }
   try {
@@ -120,14 +144,17 @@ export async function pullSettingsFromCloud() {
 }
 
 export async function pullWorkspacesFromCloud() {
-  const changed = await ownerChanged();
-  const raw = await pullCloud('workspaces');
+  const uid = currentUid();
+  if (!uid) return;
+  const changed = ownerChanged(uid);
+  const raw = await pullCloud('workspaces', uid);
+  if (currentUid() !== uid) return;
   if (!raw) {
     if (changed) {
       localStorage.removeItem('legal_advisories_workspaces');
       localStorage.removeItem('legal_advisories_active_workspace_id');
       window.dispatchEvent(new CustomEvent('workspace-changed', { detail: {} }));
-    } else {
+    } else if (raw === "") {
       const local = localStorage.getItem('legal_advisories_workspaces');
       if (local) pushCloud('workspaces', local);
     }
@@ -162,7 +189,10 @@ export function pushWorkspacesToCloud() {
 // page] hai. Wahi list account ke app-data mein bhi save/pull hoti hai taaki
 // logout/login ya doosre device par wapas mile; localStorage tez cache hai.
 export function pushScoped(scope: string, value: string) {
-  pushCloud(cloudKeyFromScope(scope), value);
+  try {
+    const [uid] = JSON.parse(scope);
+    if (typeof uid === "string" && uid === currentUid()) pushCloud(cloudKeyFromScope(scope), value, uid);
+  } catch { /* invalid scope */ }
 }
 
 export async function syncScopedList<T>(
@@ -170,15 +200,19 @@ export async function syncScopedList<T>(
   apply: (rows: T[]) => void,
   keyOf: (row: T) => string = (row: any) => String(row?.id),
 ): Promise<void> {
-  const raw = await pullCloud(cloudKeyFromScope(scope));
+  let uid: string;
+  try { [uid] = JSON.parse(scope); } catch { return; }
+  if (uid !== currentUid()) return;
+  const raw = await pullCloud(cloudKeyFromScope(scope), uid);
+  if (uid !== currentUid()) return;
   // Local pull ke BAAD padho, taaki pull ke dauraan hua edit ghume nahi.
   let local: T[] = [];
   try {
     const parsed = JSON.parse(localStorage.getItem(scope) || '[]');
     if (Array.isArray(parsed)) local = parsed;
   } catch { /* kharab local: cloud wala chalega */ }
-  if (raw === null) {
-    // Cloud khaali ya fetch fail: local hai to account mein bhej do.
+  if (raw === null) return; // Network failure is not an empty cloud record.
+  if (raw === "") {
     if (local.length) pushScoped(scope, JSON.stringify(local));
     return;
   }
@@ -199,33 +233,13 @@ export async function syncScopedList<T>(
 }
 
 // ---- Chat history (backend /api/user/chat-history) ----
-let chatHistoryTimer: ReturnType<typeof setTimeout> | undefined;
-export function pushChatHistory(workspace: string, items: unknown[]) {
-  if (chatHistoryTimer) clearTimeout(chatHistoryTimer);
-  chatHistoryTimer = setTimeout(async () => {
-    if (await ownerChanged()) return; // purane user ki history naye account mein nahi
-    const headers = await authHeader();
-    if (!headers) return;
-    try {
-      await fetch('/api/user/chat-history', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...headers },
-        body: JSON.stringify({ workspace, items }),
-      });
-    } catch { /* local cache hai, agle save par phir try hoga */ }
-  }, 800);
+export function pushChatHistory(workspace: string, items: unknown[], uid = currentUid()) {
+  if (uid && currentUid() === uid && !ownerChanged(uid))
+    queueSave(uid, "chat-history", "workspace", workspace, { items });
 }
 
-export async function pullChatHistory(workspace: string): Promise<any[] | null> {
-  const headers = await authHeader();
-  if (!headers) return null;
-  try {
-    const res = await fetch(
-      `/api/user/chat-history?workspace=${encodeURIComponent(workspace)}`,
-      { headers },
-    );
-    if (!res.ok) return null;
-    const data = await res.json().catch(() => ({}));
-    return Array.isArray(data.items) ? data.items : null;
-  } catch { return null; }
+export async function pullChatHistory(workspace: string, uid = currentUid()): Promise<any[] | null> {
+  if (!uid) return null;
+  const data = await readCloud(uid, "chat-history", "workspace", workspace);
+  return Array.isArray(data?.items) ? data.items : null;
 }

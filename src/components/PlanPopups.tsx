@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { X, Check, Sparkles, AlertCircle, Clock, Zap, Loader2, ArrowRight, ShieldCheck, Crown } from "lucide-react";
 import { auth, db } from "../lib/auth";
 import { doc, collection, onSnapshot } from "firebase/firestore";
-import { activatePayUPlan } from "../services/payuService";
+import { paymentMatchesProfile, readPendingPayment } from "../lib/payuCheckout";
 
 // Plan popups: purchase success, expiry/renew reminder and limit-reached
 // upgrade popup. Designed in the website's own visual language — cream
@@ -18,7 +18,7 @@ const PLAN_FEATURES: Record<string, string[]> = {
   lawyer: ["Unlimited lawyer chats", "Unlimited document analysis", "OCR for scanned PDFs", "Contract drafting", "Case law research"],
   enterprise: ["Unlimited lawyer chats", "Unlimited document analysis", "Team features", "Priority support"],
 };
-type Kind = "activating" | "success" | "failed" | "expiring" | "expired" | "limit";
+type Kind = "activating" | "success" | "pending" | "failed" | "expiring" | "expired" | "limit";
 interface Popup { kind: Kind; message?: string }
 
 function planKeyOf(p: any): string {
@@ -93,7 +93,6 @@ export function PlanPopups() {
   const popupRef = useRef<Popup | null>(null);
   popupRef.current = popup;
   const limitSuppressUntil = useRef(0);
-  const returnStatus = useRef<string | null>(null);
 
   const goBilling = () => { setPopup(null); window.dispatchEvent(new CustomEvent("navigate", { detail: "billing" })); };
   const goDashboard = () => { setPopup(null); window.dispatchEvent(new CustomEvent("navigate", { detail: "dashboard" })); };
@@ -105,9 +104,10 @@ export function PlanPopups() {
     const unsubAuth = auth.onAuthStateChanged((u: any) => {
       setUser(u);
       if (unsubProfile) { unsubProfile(); unsubProfile = null; }
-      if (!u) { setProfile(null); return; }
+      setProfile(null);
+      if (!u) return;
       unsubProfile = onSnapshot(doc(db, "users", u.uid), (snap) => {
-        if (snap.exists()) setProfile(snap.data());
+        if (auth.currentUser?.uid === u.uid && snap.exists()) setProfile(snap.data());
       }, () => {});
     });
     const unsubPlans = onSnapshot(collection(db, "plans"), (snap) => {
@@ -122,52 +122,34 @@ export function PlanPopups() {
   const status = String(profile?.subscriptionStatus || profile?.subscription_status || "").toLowerCase();
   const paidActive = key !== "free" && status === "active" && exp > Date.now();
 
-  // Return from payment: on success show "activating" first; the success
-  // popup appears only once the server confirms the plan is active.
+  // Payment redirects are not proof. Only the server-confirmed matching order can show success.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const st = params.get("status");
-    if (st !== "success" && st !== "failed" && st !== "error") return;
-    returnStatus.current = st;
-    if (st === "success" && params.get("payu") === "1" && params.get("hash")) {
-      const proof: Record<string, string> = {};
-      params.forEach((v, k) => { proof[k] = v; });
-      try { sessionStorage.setItem("payuProof", JSON.stringify(proof)); } catch {}
-    }
+    // Remove any legacy callback proof from browser storage; never send it.
+    try { sessionStorage.removeItem("payuProof"); } catch {}
+    if (!["success", "pending", "failed", "error"].includes(st || "")) return;
     window.history.replaceState({}, document.title, window.location.pathname);
-    if (st === "success") setPopup({ kind: "activating" });
+    if (st === "success" || st === "pending") setPopup({ kind: "activating" });
     else setPopup({ kind: "failed" });
   }, []);
 
-  // Activating: activate from the payment proof, confirm via realtime profile.
   useEffect(() => {
-    if (popup?.kind !== "activating" || !user) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const raw = sessionStorage.getItem("payuProof");
-        if (raw) {
-          sessionStorage.removeItem("payuProof");
-          await activatePayUPlan(JSON.parse(raw));
-        }
-      } catch (e: any) {
-        if (!cancelled) setPopup({ kind: "failed", message: e?.message || "We could not activate your plan. If your payment went through, please contact support — your money is safe." });
-      }
-    })();
+    if (popup?.kind !== "activating") return;
     const timer = setTimeout(() => {
-      if (!cancelled && popupRef.current?.kind === "activating") {
-        setPopup({ kind: "failed", message: "Your payment is taking a little longer to confirm. Please check your plan on the Billing page in a few minutes — if the payment went through, your plan will be activated, otherwise please contact support." });
-      }
-    }, 45000);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [popup?.kind, user]);
+      if (popupRef.current?.kind === "activating")
+        setPopup({ kind: "pending", message: "We could not yet confirm this order. Please check Billing or contact support before making another payment." });
+    }, 20000);
+    return () => clearTimeout(timer);
+  }, [popup?.kind]);
 
   useEffect(() => {
-    if (popup?.kind === "activating" && paidActive) {
+    if ((popup?.kind === "activating" || popup?.kind === "pending") && user &&
+        paymentMatchesProfile(readPendingPayment(sessionStorage), user.uid, profile)) {
       setPopup({ kind: "success" });
       window.dispatchEvent(new CustomEvent("plan-changed"));
     }
-  }, [popup?.kind, paidActive]);
+  }, [popup?.kind, profile, user]);
 
   // Expiry reminder (3 days before) and expired popup: once a day.
   useEffect(() => {
@@ -256,9 +238,9 @@ export function PlanPopups() {
           {popup.kind === "activating" && (
             <div className="py-3">
               <IconBadge tone="cream"><Loader2 className="w-7 h-7 animate-spin" /></IconBadge>
-              <div className="mt-5"><Eyebrow>Payment received</Eyebrow></div>
+              <div className="mt-5"><Eyebrow>Checking payment</Eyebrow></div>
               <Heading>Activating your plan…</Heading>
-              <Body>Just a few seconds. The moment it is confirmed, every feature unlocks instantly. Please keep this page open.</Body>
+              <Body>Waiting for confirmation from the server. Please do not make another payment until this order is confirmed.</Body>
             </div>
           )}
 
@@ -294,15 +276,28 @@ export function PlanPopups() {
             </div>
           )}
 
+          {popup.kind === "pending" && (
+            <div>
+              <IconBadge tone="amber"><Clock className="w-7 h-7" /></IconBadge>
+              <div className="mt-5"><Eyebrow>Payment pending</Eyebrow></div>
+              <Heading>Verification in progress</Heading>
+              <Body>{popup.message || "Your payment is not yet confirmed. Check Billing before paying again."}</Body>
+              <div className="mt-7 flex gap-3">
+                <button onClick={close} className={btnGhost}>Close</button>
+                <button onClick={goBilling} className={btnPrimary}>Review billing <ArrowRight className="w-4 h-4" /></button>
+              </div>
+            </div>
+          )}
+
           {popup.kind === "failed" && (
             <div>
               <IconBadge tone="red"><AlertCircle className="w-7 h-7" /></IconBadge>
               <div className="mt-5"><Eyebrow>Payment</Eyebrow></div>
               <Heading>Payment not completed</Heading>
-              <Body>{popup.message || "Your plan has not been activated and no money was charged for this attempt. You can try again whenever you are ready."}</Body>
+              <Body>{popup.message || "This payment was not confirmed. If your account was charged, contact support before making another payment."}</Body>
               <div className="mt-7 flex gap-3">
                 <button onClick={close} className={btnGhost}>Close</button>
-                <button onClick={goBilling} className={btnPrimary}>Try again <ArrowRight className="w-4 h-4" /></button>
+                <button onClick={goBilling} className={btnPrimary}>Review billing <ArrowRight className="w-4 h-4" /></button>
               </div>
             </div>
           )}

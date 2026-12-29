@@ -1,4 +1,5 @@
 import { auth } from "../lib/auth";
+import { PAYU_FORM_FIELDS, PAYU_PENDING_ORDER, parsePayUOrder, requireMatchingQuote, type PayUOrder } from "../lib/payuCheckout";
 
 export interface CreateOrderParams {
   amount: number | string;
@@ -10,94 +11,45 @@ export interface CreateOrderParams {
   couponCode?: string;
 }
 
-export interface PayUOrderResponse {
-  key: string;
-  txnid: string;
-  amount: string;
-  productinfo: string;
-  firstname: string;
-  email: string;
-  phone: string;
-  surl: string;
-  furl: string;
-  hash: string;
-  action: string;
-}
+export type PayUOrderResponse = PayUOrder;
 
-/**
- * Calls the Railway backend to create a PayU order and retrieve signed form params.
- * The backend handles hash calculation and merchant credentials securely.
- */
 export async function createPayUOrder(params: CreateOrderParams): Promise<PayUOrderResponse> {
   const currentUser = auth.currentUser;
-  if (!currentUser) {
-    throw new Error("User must be authenticated to initiate payment.");
-  }
-
+  if (!currentUser) throw new Error("User must be authenticated to initiate payment.");
   const token = await currentUser.getIdToken();
-  const metaEnv = (import.meta as any).env || {};
-  const backendBaseUrl = metaEnv.VITE_RAILWAY_BACKEND_URL || metaEnv.VITE_BACKEND_URL || "";
-  const endpoint = `${backendBaseUrl}/api/payment/create-order`;
-
-  const response = await fetch(endpoint, {
+  if (auth.currentUser?.uid !== currentUser.uid) throw new Error("Account changed. Please try again.");
+  // Delalpha Pages serves the authoritative PayU endpoint. No legacy cross-origin or Razorpay fallback.
+  const response = await fetch("/api/payu/create-order", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({
-      amount: params.amount.toString(),
-      productinfo: params.productinfo,
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ planId: params.planId, couponCode: params.couponCode || "",
       firstname: params.firstname || currentUser.displayName || "Customer",
-      email: params.email || currentUser.email || "",
-      phone: params.phone || "9999999999",
-      planId: params.planId,
-      couponCode: params.couponCode || null,
-      origin: window.location.origin,
-    }),
+      email: currentUser.email || params.email, phone: params.phone || "" }),
   });
-
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.error || "Failed to create payment order from Railway backend.");
-  }
-
-  return data as PayUOrderResponse;
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : "Unable to create a secure payment order.");
+  if (auth.currentUser?.uid !== currentUser.uid) throw new Error("Account changed. Please try again.");
+  return requireMatchingQuote(parsePayUOrder(data, currentUser.uid, window.location.origin, import.meta.env?.VITE_REQUIRE_STAGING_FIREBASE === "true"), params.amount);
 }
 
-/**
- * Redirects the user to the PayU gateway page by dynamically generating
- * and submitting a hidden HTML form with backend-signed fields.
- */
-export function redirectToPayU(payuData: PayUOrderResponse): void {
+export function redirectToPayU(order: PayUOrderResponse): void {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error("Sign in before checkout.");
+  const verified = parsePayUOrder({ success: true, action: order.action, params: order }, uid, window.location.origin,
+    import.meta.env?.VITE_REQUIRE_STAGING_FIREBASE === "true");
+  // Store only the order identity (not the callback hash or customer data) to match server activation on return.
+  try { sessionStorage.setItem(PAYU_PENDING_ORDER, JSON.stringify({ uid, txnid: verified.txnid })); } catch {}
   const form = document.createElement("form");
   form.method = "POST";
-  form.action = payuData.action;
-  form.target = "_self"; // Redirects current frame/window safely
-
-  const fields: (keyof PayUOrderResponse)[] = [
-    "key",
-    "txnid",
-    "amount",
-    "productinfo",
-    "firstname",
-    "email",
-    "phone",
-    "surl",
-    "furl",
-    "hash",
-  ];
-
-  fields.forEach((field) => {
-    if (payuData[field]) {
-      const input = document.createElement("input");
-      input.type = "hidden";
-      input.name = field;
-      input.value = payuData[field] as string;
-      form.appendChild(input);
-    }
-  });
-
+  form.action = verified.action;
+  form.target = "_self";
+  for (const field of PAYU_FORM_FIELDS) {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = field;
+    input.value = verified[field]; // Preserve all UDF fields, including an empty coupon field.
+    form.appendChild(input);
+  }
   document.body.appendChild(form);
   form.submit();
 }

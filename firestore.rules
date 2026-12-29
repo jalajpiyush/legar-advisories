@@ -43,10 +43,15 @@ service cloud.firestore {
       // plan may only start as Free and role only as user.
       allow create: if isAdmin() || (isOwner(userId)
         && !request.resource.data.keys().hasAny(['subscriptionStatus', 'subscription_status', 'subscriptionExpiry', 'subscription_expiry', 'extraCredits', 'trialEndsAt', 'blocked', 'notes'])
+        && !request.resource.data.keys().hasAny(['planId', 'planKey', 'billingCycle', 'lastPaymentTxnId', 'lastPaymentAmount', 'lastPaymentAt', 'paymentGateway', 'payuProcessedTxns', 'payuPending'])
+        && (!('chatUsedToday' in request.resource.data) || request.resource.data.chatUsedToday == 0)
+        && (!('chatUsedMonth' in request.resource.data) || request.resource.data.chatUsedMonth == 0)
+        && (!('documentUsedToday' in request.resource.data) || request.resource.data.documentUsedToday == 0)
+        && (!('documentUsedMonth' in request.resource.data) || request.resource.data.documentUsedMonth == 0)
         && (!('plan' in request.resource.data) || request.resource.data.plan in ['Free', 'free'])
         && (!('role' in request.resource.data) || request.resource.data.role == 'user'));
       allow update: if isAdmin() || (isOwner(userId)
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['plan', 'role', 'subscriptionStatus', 'subscription_status', 'subscriptionExpiry', 'subscription_expiry', 'extraCredits', 'trialEndsAt', 'blocked', 'notes']));
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['plan', 'role', 'subscriptionStatus', 'subscription_status', 'subscriptionExpiry', 'subscription_expiry', 'extraCredits', 'trialEndsAt', 'blocked', 'notes', 'chatUsedToday', 'chatUsedMonth', 'documentUsedToday', 'documentUsedMonth', 'lastChatDate', 'lastChatMonth', 'lastDocDate', 'lastDocMonth', 'planId', 'planKey', 'billingCycle', 'lastPaymentTxnId', 'lastPaymentAmount', 'lastPaymentAt', 'paymentGateway', 'payuProcessedTxns', 'payuPending']));
       // Delete is admin-only: owner delete + recreate would reset usage and
       // could re-create the doc with self-granted fields.
       allow delete: if isAdmin();

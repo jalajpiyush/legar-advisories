@@ -367,7 +367,7 @@ export default function App() {
       try {
         await Promise.all([m.pullSettingsFromCloud(), m.pullWorkspacesFromCloud()]);
       } finally {
-        await m.claimCloudOwnership();
+        await m.claimCloudOwnership(uid);
       }
       const theme = localStorage.getItem("legal_advisories_theme");
       if(theme) window.dispatchEvent(new CustomEvent("theme-changed",{detail:theme}));

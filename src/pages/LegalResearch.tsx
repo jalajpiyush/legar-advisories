@@ -71,7 +71,7 @@ export function LegalResearch({scope,uid,workspace}:{scope:string;uid:string;wor
               <Scale className="h-6 w-6 text-[var(--ink)]" />
               Legal Advisories Research
             </motion.h1>
-            <motion.p layoutId="page-description" className="mt-1 text-sm text-neutral-500">Search public official legal sources for the selected jurisdiction. Do not enter personal or confidential details.</motion.p>
+            <motion.p layoutId="page-description" className="mt-1 text-sm text-neutral-500">Research public legal sources for the selected jurisdiction. Review cited authorities independently; do not enter personal or confidential details.</motion.p>
           </div>
           
           <div className="flex flex-wrap bg-neutral-100 p-1 rounded-lg dark:bg-neutral-800">

@@ -4,6 +4,7 @@ import React, { useState, useRef } from 'react';
 import { Upload, FileText, File, FileImage, Download, Search, AlertTriangle, Check, Loader2, ListPlus, Sparkles } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { auth } from '../lib/auth';
+import { prepareLegalDocument } from '../lib/prepareLegalDocument';
 import { motion } from "motion/react";
 
 
@@ -37,18 +38,20 @@ export function DocumentAnalysis({uid,workspace}:{uid:string;workspace:string}) 
     setUploading(true);
     setAnalyzing(true);
     
-    const formData = new FormData();
-    formData.append('file', selected);
-    formData.append('applicableLaw',JSON.stringify(law));setDocumentLaw(law);
+    setDocumentLaw(law);
     
     try {
-      const token = await auth.currentUser?.getIdToken();
+      const current = auth.currentUser;
+      if (!current || current.uid !== uid) throw new Error('Sign in again to analyse documents.');
+      const prepared = await prepareLegalDocument(selected);
+      const token = await current.getIdToken();
+      if (auth.currentUser?.uid !== uid) throw new Error('Your account changed. Please retry.');
       const res = await fetch('/api/legal-docs/upload', {
         method: 'POST',
         headers: {
-          ...(token ? { "Authorization": `Bearer ${token}` } : {})
+          'Content-Type': 'application/json', Authorization: `Bearer ${token}`
         },
-        body: formData
+        body: JSON.stringify({ ...prepared, applicableLaw: law })
       });
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
@@ -65,7 +68,7 @@ export function DocumentAnalysis({uid,workspace}:{uid:string;workspace:string}) 
       setImprovements(data.improvements || []);
     } catch (err) {
       console.error(err);
-      setFile(null);setFailure("No analysis was generated. Check the file format, sign-in and service, then retry.");
+      setFile(null);setFailure(err instanceof Error ? err.message : "No analysis was generated. Please retry.");
     } finally {
       setUploading(false);
       setAnalyzing(false);
@@ -155,7 +158,7 @@ export function DocumentAnalysis({uid,workspace}:{uid:string;workspace:string}) 
               onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();analyze(e.dataTransfer.files[0])}}
               onClick={() => fileInputRef.current?.click()}
             >
-              <input type="file" ref={fileInputRef} onChange={e=>analyze(e.target.files?.[0])} className="hidden" accept=".pdf,.docx,.png,.jpg,.jpeg" />
+              <input type="file" ref={fileInputRef} onChange={e=>analyze(e.target.files?.[0])} className="hidden" accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp" />
               <div className="w-16 h-16 bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-full flex items-center justify-center mb-4 group-hover:scale-105 transition-transform shadow-sm">
                 <Upload className="w-8 h-8 text-blue-600" />
               </div>
